@@ -1,0 +1,34 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cream: #FFF8EC;
+  --color-chocolate: #4A2C20;
+  --color-graham: #E9C48F;
+  --color-darker-graham: #C98F5A;
+  --color-toast: #F28C38;
+  /* Darker orange for white text (passes WCAG AA contrast) */
+  --color-toast-dark: #A64B0A;
+  /* Status colours: have / fresh, and expired / missing */
+  --color-leaf: #2F6B3A;
+  --color-berry: #B3261E;
+  --font-title: "Fraunces", serif;
+}
+
+body {
+  background-color: var(--color-cream);
+  color: var(--color-chocolate);
+}
+
+@utility title {
+  @apply font-title text-3xl font-bold;
+  @apply ml-10;
+}
+
+@utility display {
+    @apply font-title text-5xl font-bold;
+    @apply text-center;
+}
+
+html {
+  scroll-behavior: smooth;
+}

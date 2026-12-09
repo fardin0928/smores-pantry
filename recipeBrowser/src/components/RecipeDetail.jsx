@@ -1,0 +1,268 @@
+import { useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router'
+import Navbar from './Navbar'
+import Button from './Button'
+import BookmarkButton from './BookmarkButton'
+import { MatchBar } from './Recipes'
+import { api } from '../api'
+import { capitalize, categoryIcon } from '../Filters'
+import { useAuth } from '../context/useAuth'
+import { useKitchen } from '../context/useKitchen'
+import { useToast } from '../context/useToast'
+import { expiryLabel, findInPantry, isExpiring, isStaple } from '../match'
+
+// Asks which pantry items were used up, then removes them
+const CookPanel = ({ recipe, matches, onClose }) => {
+  const { cook } = useKitchen()
+  const showToast = useToast()
+  // Perishables (with a use-by date) are ticked by default; cupboard staples usually aren't finished in one go
+  const [picked, setPicked] = useState(() => new Set(matches.filter((m) => m.item.expiresOn).map((m) => m.item._id)))
+  const [busy, setBusy] = useState(false)
+
+  const toggle = (id) =>
+    setPicked((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+
+  const confirm = async () => {
+    setBusy(true)
+    try {
+      const result = await cook(recipe._id, [...picked])
+      const saved = result.saved > 0 ? ` You used ${result.saved} before ${result.saved === 1 ? 'it' : 'they'} expired!` : ''
+      showToast(`Enjoy your ${recipe.title}! Removed ${result.removed} from your pantry.${saved}`)
+      onClose()
+    } catch (err) {
+      showToast(err.message, 'error')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="mt-6 rounded-3xl border-2 border-leaf bg-cream p-6" aria-labelledby="cook-title">
+      <h2 id="cook-title" className="font-title text-2xl font-bold">
+        Nice! What did you use up?
+      </h2>
+      <p className="mt-1">Ticked items will be removed from your pantry. Untick anything you still have some of.</p>
+
+      {matches.length === 0 ? (
+        <p className="mt-4">None of this recipe's ingredients are in your pantry, so there's nothing to remove.</p>
+      ) : (
+        <ul className="mt-4 flex flex-col gap-2">
+          {matches.map(({ item }) => (
+            <li key={item._id}>
+              <label className="flex cursor-pointer items-center gap-3">
+                <input
+                  type="checkbox"
+                  checked={picked.has(item._id)}
+                  onChange={() => toggle(item._id)}
+                  className="h-5 w-5 accent-chocolate"
+                />
+                <span className="font-bold capitalize">{item.name}</span>
+                <span className="text-sm">({expiryLabel(item.expiresOn)})</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="mt-5 flex flex-wrap gap-3">
+        <Button variant="accent" onClick={confirm} disabled={busy}>
+          {busy ? 'Saving...' : 'Update my pantry'}
+        </Button>
+        <Button variant="outline" onClick={onClose} disabled={busy}>
+          Cancel
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+// One recipe: photo, ingredients and steps. Opens from a recipe card, the daily pick or Surprise Me.
+const RecipeDetail = () => {
+  //getting recipe ID from the URL
+  const { id } = useParams()
+  const { user } = useAuth()
+  const { pantry, addToShopping } = useKitchen()
+  const showToast = useToast()
+  const [recipe, setRecipe] = useState(null)
+  const [error, setError] = useState('')
+  const [cooking, setCooking] = useState(false)
+  const [adding, setAdding] = useState(false)
+
+  //fetching the recipe with useEffect
+  useEffect(() => {
+    let ignore = false
+    api(`/recipes/${id}`)
+      .then((data) => {
+        if (!ignore) setRecipe(data)
+      })
+      .catch((err) => {
+        if (!ignore) setError(err.message)
+      })
+    return () => {
+      ignore = true
+    }
+  }, [id])
+
+  // For each ingredient: the pantry item that covers it, if any
+  const rows =
+    recipe?.ingredients.map((ingredient) => ({
+      ingredient,
+      item: pantry ? findInPantry(pantry, ingredient.name) : null,
+      staple: isStaple(ingredient.name),
+    })) ?? []
+  const canMatch = Boolean(user && pantry)
+  const missing = rows.filter((r) => !r.item && !r.staple)
+  const matches = rows.filter((r) => r.item)
+  // The same pantry item can cover two ingredients; list it once
+  const uniqueMatches = matches.filter((r, i) => matches.findIndex((m) => m.item._id === r.item._id) === i)
+
+  const addMissing = async () => {
+    setAdding(true)
+    try {
+      const names = missing.map((r) => r.ingredient.name)
+      const added = await addToShopping(names, recipe._id)
+      showToast(
+        added === 0
+          ? 'Those items are already on your shopping list.'
+          : `Added ${added} ${added === 1 ? 'item' : 'items'} to your shopping list.`,
+      )
+    } catch (err) {
+      showToast(err.message, 'error')
+    } finally {
+      setAdding(false)
+    }
+  }
+
+  return (
+    <div className="pb-16">
+      <Navbar />
+
+      <main className="mx-auto mt-10 max-w-4xl px-4">
+        <Link to="/" className="font-bold underline hover:text-toast">
+          ← Back to recipes
+        </Link>
+
+        {error && <p className="mt-10 text-center text-xl">{error}</p>}
+        {!error && !recipe && <p className="mt-10 text-center text-xl">Loading...</p>}
+
+        {recipe && (
+          <article className="mt-6 overflow-hidden rounded-3xl bg-white shadow-lg">
+            <div className="flex h-48 items-center justify-center bg-graham sm:h-64">
+              {recipe.imageUrl ? (
+                <img src={recipe.imageUrl} alt={recipe.title} className="h-full w-full object-cover" />
+              ) : (
+                <span className="text-8xl" aria-hidden="true">
+                  {categoryIcon[recipe.category] ?? '🍽️'}
+                </span>
+              )}
+            </div>
+
+            <div className="p-6 sm:p-8">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <h1 className="font-title text-3xl font-bold sm:text-4xl">{recipe.title}</h1>
+                  <p className="mt-2">
+                    {capitalize(recipe.category)} · {recipe.cookTime} min
+                    {recipe.author?.name && ` · by ${recipe.author.name}`}
+                  </p>
+                </div>
+                <BookmarkButton recipeId={recipe._id} />
+              </div>
+
+              {recipe.description && <p className="mt-4 text-lg">{recipe.description}</p>}
+
+              {recipe.tags.length > 0 && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {recipe.tags.map((tag) => (
+                    <span key={tag} className="rounded-full bg-graham px-3 py-1 text-sm font-bold">
+                      {capitalize(tag)}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* Pantry check */}
+              {canMatch ? (
+                <div className="mt-6 rounded-3xl bg-cream p-5">
+                  <MatchBar have={rows.length - missing.length} total={rows.length} />
+                  <div className="mt-4 flex flex-wrap gap-3">
+                    {missing.length > 0 && (
+                      <Button variant="outline" onClick={addMissing} disabled={adding}>
+                        {adding ? 'Adding...' : `Add ${missing.length} missing to shopping list`}
+                      </Button>
+                    )}
+                    {!cooking && (
+                      <Button variant="accent" onClick={() => setCooking(true)}>
+                        I cooked this
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                !user && (
+                  <p className="mt-6 rounded-3xl bg-cream p-5">
+                    <Link to="/login" className="font-bold underline">
+                      Log in
+                    </Link>{' '}
+                    to see which of these ingredients you already have.
+                  </p>
+                )
+              )}
+
+              {cooking && <CookPanel recipe={recipe} matches={uniqueMatches} onClose={() => setCooking(false)} />}
+
+              <div className="mt-8 grid gap-8 md:grid-cols-2">
+                <section>
+                  <h2 className="font-title text-2xl font-bold">Ingredients</h2>
+                  <ul className="mt-3 flex flex-col gap-2">
+                    {rows.map(({ ingredient, item, staple }, index) => {
+                      const have = Boolean(item) || staple
+                      return (
+                        <li key={index} className="flex flex-wrap items-center gap-2">
+                          {canMatch && (
+                            <span
+                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white ${
+                                have ? 'bg-leaf' : 'bg-berry'
+                              }`}
+                              aria-hidden="true"
+                            >
+                              {have ? '✓' : '✗'}
+                            </span>
+                          )}
+                          <span>
+                            {ingredient.amount} {ingredient.name}
+                          </span>
+                          {canMatch && <span className="sr-only">{have ? '(you have this)' : '(missing)'}</span>}
+                          {item && isExpiring(item) && (
+                            <span className="rounded-full bg-toast-dark px-2 py-0.5 text-xs font-bold text-white">
+                              {expiryLabel(item.expiresOn)}
+                            </span>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+
+                <section>
+                  <h2 className="font-title text-2xl font-bold">Steps</h2>
+                  <ol className="mt-3 flex list-decimal flex-col gap-2 pl-6">
+                    {recipe.steps.map((step, index) => (
+                      <li key={index}>{step}</li>
+                    ))}
+                  </ol>
+                </section>
+              </div>
+            </div>
+          </article>
+        )}
+      </main>
+    </div>
+  )
+}
+
+export default RecipeDetail
