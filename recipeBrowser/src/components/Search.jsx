@@ -30,7 +30,8 @@ const addIngredient = (e) => {
 }
 
 // Copies everything in the user's pantry into the filter
-const fillFromPantry = () => update({ have: [...new Set(pantry.map((item) => item.name))], almost: true })
+const usable = (pantry ?? []).filter((item) => item.mine || item.shared)
+const fillFromPantry = () => update({ have: [...new Set(usable.map((item) => item.name))], almost: true })
 
 const removeIngredient = (item) => update({ have: filters.have.filter((i) => i !== item) })
 
@@ -92,13 +93,13 @@ const activeCount = filters.have.length + filters.tags.length + (filters.maxTime
               />
               <Button type="submit">Add</Button>
             </form>
-            {pantry?.length > 0 && (
+            {usable.length > 0 && (
               <button
                 type="button"
                 onClick={fillFromPantry}
                 className="cursor-pointer self-start font-bold underline hover:text-toast"
               >
-                Fill from my pantry ({pantry.length} items)
+                Fill with what I can use from the fridge ({usable.length})
               </button>
             )}
 

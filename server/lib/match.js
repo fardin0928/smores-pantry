@@ -48,10 +48,12 @@ export const isExpiring = (item, now = Date.now()) =>
   new Date(item.expiresOn).getTime() <= now + EXPIRING_DAYS * DAY;
 
 // Works out what a user has and is missing for one recipe.
-export function analyzeRecipe(recipe, pantry = [], now = Date.now()) {
+// pantry: items they may use. othersPrivate: roommates' items they'd have to ask for ({ name, ownerName }).
+export function analyzeRecipe(recipe, pantry = [], now = Date.now(), othersPrivate = []) {
   const have = [];
   const missing = [];
   const usesExpiring = [];
+  const roommateHas = [];
 
   for (const ingredient of recipe.ingredients) {
     if (ALWAYS_HAVE.has(normalize(ingredient.name))) {
@@ -64,6 +66,8 @@ export function analyzeRecipe(recipe, pantry = [], now = Date.now()) {
       if (isExpiring(found, now)) usesExpiring.push(ingredient.name);
     } else {
       missing.push(ingredient.name);
+      const holder = othersPrivate.find((item) => sameIngredient(item.name, ingredient.name));
+      if (holder) roommateHas.push({ ingredient: ingredient.name, ownerName: holder.ownerName });
     }
   }
 
@@ -72,6 +76,7 @@ export function analyzeRecipe(recipe, pantry = [], now = Date.now()) {
     have,
     missing,
     usesExpiring,
+    roommateHas,
     matchPercent: Math.round((have.length / total) * 100),
   };
 }

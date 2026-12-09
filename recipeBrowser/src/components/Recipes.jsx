@@ -92,6 +92,13 @@ const Recipes = ({ recipes = [], title = 'Recipes', subtitle, id, message = '', 
                   </p>
                 )}
 
+                {recipe.roommateHas?.length > 0 && (
+                  <p className="text-sm">
+                    <span aria-hidden="true">🔒 </span>
+                    {recipe.roommateHas.map((r) => `${r.ownerName} has ${r.ingredient}`).join(', ')}
+                  </p>
+                )}
+
                 <div className="mt-auto flex gap-2 pt-2">
                   {showBookmark && <BookmarkButton recipeId={recipe._id} />}
                   {onDelete && (

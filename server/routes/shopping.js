@@ -1,38 +1,29 @@
 import { Router } from "express";
 import mongoose from "mongoose";
-import User from "../models/User.js";
 import Recipe from "../models/Recipe.js";
 import requireAuth from "../middleware/auth.js";
 import { normalize } from "../lib/match.js";
-import { addToPantry, readName, sortedPantry } from "./pantry.js";
+import { MAX_ITEMS, firstName, log, memberNames, pantryView, shoppingView, withKitchen } from "../lib/household.js";
+import { addToPantry, readName } from "./pantry.js";
 
 const router = Router();
-router.use(requireAuth);
+router.use(requireAuth, withKitchen);
 
-const MAX_ITEMS = 200;
-
-const loadUser = async (req, res) => {
-  const user = await User.findById(req.userId);
-  if (!user) res.status(401).json({ error: "Please log in again." });
-  return user;
+const send = async (req, res, status = 200, extra = {}) => {
+  const names = await memberNames(req.household);
+  res.status(status).json({ ...extra, shoppingList: shoppingView(req.household, req.me._id, names) });
 };
 
-const findItem = (user, itemId) =>
-  mongoose.isValidObjectId(itemId) ? user.shoppingList.id(itemId) : null;
+const findItem = (req) =>
+  mongoose.isValidObjectId(req.params.itemId) ? req.household.shoppingList.id(req.params.itemId) : null;
 
-router.get("/", async (req, res) => {
-  const user = await loadUser(req, res);
-  if (user) res.json(user.shoppingList);
-});
+router.get("/", (req, res) => send(req, res));
 
 // Body: { items: ["milk", "butter"], recipeId? } or { name }
 router.post("/", async (req, res) => {
   const raw = Array.isArray(req.body?.items) ? req.body.items : [req.body?.name];
   const names = [...new Set(raw.slice(0, 60).map(readName).filter(Boolean))];
   if (names.length === 0) return res.status(400).json({ error: "Please enter an item." });
-
-  const user = await loadUser(req, res);
-  if (!user) return;
 
   let recipe = null;
   let recipeTitle = "";
@@ -47,63 +38,81 @@ router.post("/", async (req, res) => {
 
   let added = 0;
   for (const name of names) {
-    const already = user.shoppingList.some(
+    const already = req.household.shoppingList.some(
       (item) => !item.checked && normalize(item.name) === normalize(name),
     );
-    if (!already && user.shoppingList.length < MAX_ITEMS) {
-      user.shoppingList.push({ name, recipe, recipeTitle });
+    if (!already && req.household.shoppingList.length < MAX_ITEMS) {
+      req.household.shoppingList.push({ name, recipe, recipeTitle, addedBy: req.me._id });
       added += 1;
     }
   }
-  await user.save();
-  res.status(201).json({ added, shoppingList: user.shoppingList });
+  await req.household.save();
+  await send(req, res, 201, { added });
 });
 
-// Tick or untick an item
+// "I'll get it" / "Never mind"
+router.post("/:itemId/claim", async (req, res) => {
+  const item = findItem(req);
+  if (!item) return res.status(404).json({ error: "That item isn't on the list any more." });
+
+  if (item.claimedBy?.equals(req.me._id)) {
+    item.claimedBy = null;
+  } else if (item.claimedBy) {
+    const names = await memberNames(req.household);
+    return res
+      .status(409)
+      .json({ error: `${names.get(String(item.claimedBy)) ?? "Someone"} is already getting that.` });
+  } else {
+    item.claimedBy = req.me._id;
+    log(req.household, `${firstName(req.me)} is picking up ${item.name}`);
+  }
+  await req.household.save();
+  await send(req, res);
+});
+
+// Tick or untick: "it's in my basket"
 router.patch("/:itemId", async (req, res) => {
   if (typeof req.body?.checked !== "boolean") {
     return res.status(400).json({ error: "checked must be true or false." });
   }
-  const user = await loadUser(req, res);
-  if (!user) return;
-  const item = findItem(user, req.params.itemId);
-  if (!item) return res.status(404).json({ error: "That item isn't on your list." });
+  const item = findItem(req);
+  if (!item) return res.status(404).json({ error: "That item isn't on the list any more." });
 
   item.checked = req.body.checked;
-  await user.save();
-  res.json(user.shoppingList);
+  item.checkedBy = item.checked ? req.me._id : null;
+  if (item.checked && !item.claimedBy) item.claimedBy = req.me._id;
+  await req.household.save();
+  await send(req, res);
 });
 
 router.delete("/:itemId", async (req, res) => {
-  const user = await loadUser(req, res);
-  if (!user) return;
-  const item = findItem(user, req.params.itemId);
-  if (!item) return res.status(404).json({ error: "That item isn't on your list." });
-
+  const item = findItem(req);
+  if (!item) return res.status(404).json({ error: "That item isn't on the list any more." });
   item.deleteOne();
-  await user.save();
-  res.json(user.shoppingList);
+  await req.household.save();
+  await send(req, res);
 });
 
-// Moves every ticked item into the pantry and off the list
+// Everything *I* ticked goes into the fridge as mine
 router.post("/checkout", async (req, res) => {
-  const user = await loadUser(req, res);
-  if (!user) return;
-
-  const bought = user.shoppingList.filter((item) => item.checked);
+  const bought = req.household.shoppingList.filter((item) => item.checked && item.checkedBy?.equals(req.me._id));
   if (bought.length === 0) {
     return res.status(400).json({ error: "Tick the items you bought first." });
   }
   addToPantry(
-    user,
+    req.household,
+    req.me._id,
     bought.map((item) => ({ name: item.name, expiresOn: null })),
   );
-  user.shoppingList = user.shoppingList.filter((item) => !item.checked);
-  await user.save();
-  res.json({
+  const boughtIds = new Set(bought.map((item) => String(item._id)));
+  req.household.shoppingList = req.household.shoppingList.filter((item) => !boughtIds.has(String(item._id)));
+  log(req.household, `${firstName(req.me)} brought home ${bought.map((i) => i.name).join(", ")}`);
+  await req.household.save();
+
+  const names = await memberNames(req.household);
+  await send(req, res, 200, {
     moved: bought.length,
-    shoppingList: user.shoppingList,
-    pantry: sortedPantry(user),
+    pantry: pantryView(req.household, req.me._id, names),
   });
 });
 

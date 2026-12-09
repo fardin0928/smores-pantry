@@ -9,7 +9,7 @@ import { capitalize, categoryIcon } from '../Filters'
 import { useAuth } from '../context/useAuth'
 import { useKitchen } from '../context/useKitchen'
 import { useToast } from '../context/useToast'
-import { expiryLabel, findInPantry, isExpiring, isStaple } from '../match'
+import { expiryLabel, isExpiring, locate } from '../match'
 
 // Asks which pantry items were used up, then removes them
 const CookPanel = ({ recipe, matches, onClose }) => {
@@ -32,7 +32,7 @@ const CookPanel = ({ recipe, matches, onClose }) => {
     try {
       const result = await cook(recipe._id, [...picked])
       const saved = result.saved > 0 ? ` You used ${result.saved} before ${result.saved === 1 ? 'it' : 'they'} expired!` : ''
-      showToast(`Enjoy your ${recipe.title}! Removed ${result.removed} from your pantry.${saved}`)
+      showToast(`Enjoy your ${recipe.title}! Took ${result.removed} out of the fridge.${saved}`)
       onClose()
     } catch (err) {
       showToast(err.message, 'error')
@@ -45,10 +45,10 @@ const CookPanel = ({ recipe, matches, onClose }) => {
       <h2 id="cook-title" className="font-title text-2xl font-bold">
         Nice! What did you use up?
       </h2>
-      <p className="mt-1">Ticked items will be removed from your pantry. Untick anything you still have some of.</p>
+      <p className="mt-1">Ticked items come out of the fridge. Untick anything there's still some of.</p>
 
       {matches.length === 0 ? (
-        <p className="mt-4">None of this recipe's ingredients are in your pantry, so there's nothing to remove.</p>
+        <p className="mt-4">None of this recipe's ingredients are in the fridge for you to use, so there's nothing to remove.</p>
       ) : (
         <ul className="mt-4 flex flex-col gap-2">
           {matches.map(({ item }) => (
@@ -61,7 +61,9 @@ const CookPanel = ({ recipe, matches, onClose }) => {
                   className="h-5 w-5 accent-chocolate"
                 />
                 <span className="font-bold capitalize">{item.name}</span>
-                <span className="text-sm">({expiryLabel(item.expiresOn)})</span>
+                <span className="text-sm">
+                  ({item.mine ? 'yours' : `${item.ownerName}'s, free`} · {expiryLabel(item.expiresOn)})
+                </span>
               </label>
             </li>
           ))}
@@ -70,7 +72,7 @@ const CookPanel = ({ recipe, matches, onClose }) => {
 
       <div className="mt-5 flex flex-wrap gap-3">
         <Button variant="accent" onClick={confirm} disabled={busy}>
-          {busy ? 'Saving...' : 'Update my pantry'}
+          {busy ? 'Saving...' : 'Update the fridge'}
         </Button>
         <Button variant="outline" onClick={onClose} disabled={busy}>
           Cancel
@@ -107,18 +109,19 @@ const RecipeDetail = () => {
     }
   }, [id])
 
-  // For each ingredient: the pantry item that covers it, if any
+  // For each ingredient: where it would come from in the shared fridge
   const rows =
     recipe?.ingredients.map((ingredient) => ({
       ingredient,
-      item: pantry ? findInPantry(pantry, ingredient.name) : null,
-      staple: isStaple(ingredient.name),
+      ...(pantry ? locate(pantry, ingredient.name) : { status: 'unknown', item: null }),
     })) ?? []
   const canMatch = Boolean(user && pantry)
-  const missing = rows.filter((r) => !r.item && !r.staple)
-  const matches = rows.filter((r) => r.item)
-  // The same pantry item can cover two ingredients; list it once
-  const uniqueMatches = matches.filter((r, i) => matches.findIndex((m) => m.item._id === r.item._id) === i)
+  const haveIt = (r) => ['mine', 'free', 'staple'].includes(r.status)
+  const missing = rows.filter((r) => r.status === 'missing')
+  const askFor = rows.filter((r) => r.status === 'ask')
+  const usable = rows.filter((r) => r.status === 'mine' || r.status === 'free')
+  // The same fridge item can cover two ingredients; list it once
+  const uniqueMatches = usable.filter((r, i) => usable.findIndex((m) => m.item._id === r.item._id) === i)
 
   const addMissing = async () => {
     setAdding(true)
@@ -127,8 +130,8 @@ const RecipeDetail = () => {
       const added = await addToShopping(names, recipe._id)
       showToast(
         added === 0
-          ? 'Those items are already on your shopping list.'
-          : `Added ${added} ${added === 1 ? 'item' : 'items'} to your shopping list.`,
+          ? 'Those items are already on the house list.'
+          : `Added ${added} ${added === 1 ? 'item' : 'items'} to the house shopping list.`,
       )
     } catch (err) {
       showToast(err.message, 'error')
@@ -188,11 +191,18 @@ const RecipeDetail = () => {
               {/* Pantry check */}
               {canMatch ? (
                 <div className="mt-6 rounded-3xl bg-cream p-5">
-                  <MatchBar have={rows.length - missing.length} total={rows.length} />
+                  <MatchBar have={rows.filter(haveIt).length} total={rows.length} />
+                  {askFor.length > 0 && (
+                    <p className="mt-3">
+                      <span aria-hidden="true">🔒 </span>
+                      {askFor.map((r) => `${r.item.ownerName} has ${r.ingredient.name}`).join(', ')}. Ask before you use it,
+                      or they can mark it free in the fridge.
+                    </p>
+                  )}
                   <div className="mt-4 flex flex-wrap gap-3">
                     {missing.length > 0 && (
                       <Button variant="outline" onClick={addMissing} disabled={adding}>
-                        {adding ? 'Adding...' : `Add ${missing.length} missing to shopping list`}
+                        {adding ? 'Adding...' : `Add ${missing.length} missing to the house list`}
                       </Button>
                     )}
                     {!cooking && (
@@ -208,7 +218,7 @@ const RecipeDetail = () => {
                     <Link to="/login" className="font-bold underline">
                       Log in
                     </Link>{' '}
-                    to see which of these ingredients you already have.
+                    to see which of these ingredients you and your roommates already have.
                   </p>
                 )
               )}
@@ -219,25 +229,30 @@ const RecipeDetail = () => {
                 <section>
                   <h2 className="font-title text-2xl font-bold">Ingredients</h2>
                   <ul className="mt-3 flex flex-col gap-2">
-                    {rows.map(({ ingredient, item, staple }, index) => {
-                      const have = Boolean(item) || staple
+                    {rows.map(({ ingredient, item, status }, index) => {
+                      const label = {
+                        mine: 'Yours',
+                        free: item && `${item.ownerName}'s · free`,
+                        staple: 'Kitchen basic',
+                        ask: item && `${item.ownerName} has it, ask first`,
+                        missing: 'Nobody has it',
+                      }[status]
+                      const tone = {
+                        mine: 'bg-leaf text-white',
+                        free: 'bg-leaf text-white',
+                        staple: 'bg-cream',
+                        ask: 'border-2 border-chocolate bg-white',
+                        missing: 'bg-berry text-white',
+                      }[status]
                       return (
                         <li key={index} className="flex flex-wrap items-center gap-2">
-                          {canMatch && (
-                            <span
-                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white ${
-                                have ? 'bg-leaf' : 'bg-berry'
-                              }`}
-                              aria-hidden="true"
-                            >
-                              {have ? '✓' : '✗'}
-                            </span>
-                          )}
                           <span>
                             {ingredient.amount} {ingredient.name}
                           </span>
-                          {canMatch && <span className="sr-only">{have ? '(you have this)' : '(missing)'}</span>}
-                          {item && isExpiring(item) && (
+                          {canMatch && label && (
+                            <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${tone}`}>{label}</span>
+                          )}
+                          {item && status !== 'ask' && isExpiring(item) && (
                             <span className="rounded-full bg-toast-dark px-2 py-0.5 text-xs font-bold text-white">
                               {expiryLabel(item.expiresOn)}
                             </span>

@@ -4,7 +4,15 @@ import Recipe, { CATEGORIES, TAGS } from "../models/Recipe.js";
 import User from "../models/User.js";
 import requireAuth from "../middleware/auth.js";
 import { analyzeRecipe, byBestMatch, isExpiring } from "../lib/match.js";
-import { sortedPantry } from "./pantry.js";
+import {
+  firstName,
+  log,
+  memberNames,
+  pantryView,
+  privateToOthers,
+  usableBy,
+  withKitchen,
+} from "../lib/household.js";
 
 const router = Router();
 
@@ -122,10 +130,15 @@ router.get("/", async (req, res) => {
   res.json(matches);
 });
 
-// Every recipe ranked against the logged-in user's pantry
-router.get("/for-me", requireAuth, async (req, res) => {
-  const user = await User.findById(req.userId, "pantry stats");
-  if (!user) return res.status(401).json({ error: "Please log in again." });
+// Every recipe ranked against what this user can use: their own food plus roommates' free food
+router.get("/for-me", requireAuth, withKitchen, async (req, res) => {
+  const { household, me } = req;
+  const names = await memberNames(household);
+  const usable = usableBy(household, me._id);
+  const othersPrivate = privateToOthers(household, me._id).map((item) => ({
+    name: item.name,
+    ownerName: names.get(String(item.owner)) ?? "A roommate",
+  }));
 
   const filter = {};
   const wantedTags = csv(req.query.tags);
@@ -133,14 +146,17 @@ router.get("/for-me", requireAuth, async (req, res) => {
 
   const recipes = await Recipe.find(filter).limit(300).populate("author", "name");
   const ranked = recipes
-    .map((recipe) => ({ ...recipe.toObject(), ...analyzeRecipe(recipe, user.pantry) }))
+    .map((recipe) => ({ ...recipe.toObject(), ...analyzeRecipe(recipe, usable, Date.now(), othersPrivate) }))
     .filter((recipe) => recipe.have.length > 0)
     .sort(byBestMatch);
 
+  const view = pantryView(household, me._id, names);
   res.json({
-    pantryCount: user.pantry.length,
-    expiring: user.pantry.filter((item) => isExpiring(item)).map((item) => item.name),
-    stats: user.stats,
+    household: { name: household.name, members: household.members.length },
+    usableCount: usable.length,
+    expiring: view.filter((item) => (item.mine || item.shared) && isExpiring(item)),
+    freeFromOthers: view.filter((item) => item.shared && !item.mine),
+    stats: me.stats,
     recipes: ranked,
   });
 });
@@ -187,28 +203,34 @@ router.post("/", requireAuth, async (req, res) => {
   res.status(201).json(recipe);
 });
 
-// "I cooked this": takes the chosen ingredients out of the pantry and updates the user's stats.
-// Body: { used: [pantryItemId, ...] }
-router.post("/:id/cook", requireAuth, async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id) || !(await Recipe.exists({ _id: req.params.id }))) {
-    return res.status(404).json({ error: "Recipe not found." });
-  }
-  const user = await User.findById(req.userId);
-  if (!user) return res.status(401).json({ error: "Please log in again." });
+// "I cooked this": takes the chosen items out of the fridge and updates the cook's stats.
+// You can use your own food and anything a roommate marked free. Body: { used: [pantryItemId, ...] }
+router.post("/:id/cook", requireAuth, withKitchen, async (req, res) => {
+  const recipe = mongoose.isValidObjectId(req.params.id) ? await Recipe.findById(req.params.id, "title") : null;
+  if (!recipe) return res.status(404).json({ error: "Recipe not found." });
 
-  const ids = new Set(
-    (Array.isArray(req.body?.used) ? req.body.used : []).map(String).slice(0, 100),
-  );
-  const used = user.pantry.filter((item) => ids.has(String(item._id)));
+  const { household, me } = req;
+  const ids = new Set((Array.isArray(req.body?.used) ? req.body.used : []).map(String).slice(0, 100));
+  const allowed = new Set(usableBy(household, me._id).map((item) => String(item._id)));
+  const used = household.pantry.filter((item) => ids.has(String(item._id)) && allowed.has(String(item._id)));
   const saved = used.filter((item) => isExpiring(item)).length;
 
-  user.pantry = user.pantry.filter((item) => !ids.has(String(item._id)));
-  user.stats.mealsCooked += 1;
-  user.stats.itemsUsed += used.length;
-  user.stats.itemsSaved += saved;
-  await user.save();
+  const names = await memberNames(household);
+  const borrowed = used.filter((item) => !item.owner.equals(me._id));
+  const usedIds = new Set(used.map((item) => String(item._id)));
+  household.pantry = household.pantry.filter((item) => !usedIds.has(String(item._id)));
 
-  res.json({ removed: used.length, saved, stats: user.stats, pantry: sortedPantry(user) });
+  const thanks = borrowed.length
+    ? ` using ${borrowed.map((item) => `${names.get(String(item.owner)) ?? "a roommate"}'s ${item.name}`).join(", ")}`
+    : "";
+  log(household, `${firstName(me)} cooked ${recipe.title}${thanks}`);
+
+  me.stats.mealsCooked += 1;
+  me.stats.itemsUsed += used.length;
+  me.stats.itemsSaved += saved;
+  await Promise.all([household.save(), me.save()]);
+
+  res.json({ removed: used.length, saved, stats: me.stats, pantry: pantryView(household, me._id, names) });
 });
 
 router.delete("/:id", requireAuth, async (req, res) => {

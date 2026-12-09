@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import User from "./models/User.js";
 import Recipe from "./models/Recipe.js";
+import Household from "./models/Household.js";
 
 if (process.env.NODE_ENV === "production") {
   console.error("Refusing to seed a production database.");
@@ -415,50 +416,120 @@ const daysFromNow = (days) => {
   return date;
 };
 
-// What the demo account has at home, including a few things about to go off
-const demoPantry = [
-  ["milk", 1],
-  ["spinach", 1],
-  ["bananas", 2],
-  ["eggs", 3],
-  ["tomatoes", 3],
-  ["carrots", 6],
-  ["cheese", 12],
-  ["butter", 20],
-  ["onion", null],
-  ["garlic", null],
-  ["rice", null],
-  ["pasta", null],
-  ["flour", null],
-  ["sugar", null],
-  ["soy sauce", null],
-  ["olive oil", null],
-].map(([name, days]) => ({ name, expiresOn: days === null ? null : daysFromNow(days) }));
+// Three roommates sharing one fridge. Everyone uses the demo password.
+const ROOMMATES = [
+  {
+    email: DEMO_EMAIL,
+    name: "Alex Rivera",
+    stats: { mealsCooked: 4, itemsUsed: 11, itemsSaved: 5 },
+    // [name, days until it expires (null = no date), free for anyone?]
+    food: [
+      ["milk", 1, false],
+      ["eggs", 3, false],
+      ["tomatoes", 3, true],
+      ["butter", 20, false],
+      ["rice", null, true],
+      ["pasta", null, false],
+      ["flour", null, true],
+      ["sugar", null, true],
+      ["soy sauce", null, true],
+      ["olive oil", null, true],
+      ["garlic", null, true],
+    ],
+  },
+  {
+    email: "maya@smores.test",
+    name: "Maya Chen",
+    stats: { mealsCooked: 7, itemsUsed: 19, itemsSaved: 9 },
+    food: [
+      ["spinach", 1, true],
+      ["bananas", 2, true],
+      ["bell pepper", 2, true],
+      ["bread", 3, false],
+      ["yogurt", 4, false],
+      ["cheese", 12, false],
+    ],
+  },
+  {
+    email: "jordan@smores.test",
+    name: "Jordan Lee",
+    stats: { mealsCooked: 2, itemsUsed: 5, itemsSaved: 1 },
+    food: [
+      ["chicken breast", 1, false],
+      ["carrots", 6, true],
+      ["onion", null, true],
+      ["potatoes", null, true],
+      ["oats", null, false],
+      ["peanut butter", null, false],
+      ["noodles", null, false],
+    ],
+  },
+];
+
+const hoursAgo = (hours) => new Date(Date.now() - hours * 3_600_000);
 
 try {
   await mongoose.connect(process.env.MONGO_URI);
 
-  let demo = await User.findOne({ email: DEMO_EMAIL });
-  if (!demo) {
-    demo = await User.create({
-      name: "Demo Cook",
-      email: DEMO_EMAIL,
-      passwordHash: await bcrypt.hash(DEMO_PASSWORD, 10),
-    });
+  const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
+  const people = [];
+  for (const mate of ROOMMATES) {
+    let user = await User.findOne({ email: mate.email });
+    if (!user) user = new User({ email: mate.email, passwordHash });
+    user.name = mate.name;
+    user.stats = mate.stats;
+    people.push(user);
+  }
+  const [alex, maya, jordan] = people;
+
+  // Start the demo household from scratch
+  await Household.deleteMany({ members: { $in: people.map((p) => p._id) } });
+  const household = new Household({
+    name: "Apt 4B",
+    inviteCode: "APT4BX",
+    members: people.map((p) => p._id),
+    pantry: ROOMMATES.flatMap((mate, i) =>
+      mate.food.map(([name, days, shared]) => ({
+        name,
+        expiresOn: days === null ? null : daysFromNow(days),
+        owner: people[i]._id,
+        shared,
+      })),
+    ),
+    shoppingList: [
+      { name: "coconut milk", recipeTitle: "Chickpea Coconut Curry", addedBy: alex._id, claimedBy: jordan._id },
+      { name: "chickpeas", recipeTitle: "Chickpea Coconut Curry", addedBy: alex._id },
+      { name: "berries", addedBy: maya._id, claimedBy: maya._id },
+      { name: "dish soap", addedBy: jordan._id },
+    ],
+    activity: [
+      { text: "Maya added spinach, bananas, bell pepper — free for anyone", at: hoursAgo(26) },
+      { text: "Jordan cooked Potato & Egg Hash using Alex's eggs", at: hoursAgo(20) },
+      { text: "Alex marked tomatoes as free for anyone", at: hoursAgo(9) },
+      { text: "Jordan is picking up coconut milk", at: hoursAgo(3) },
+      { text: "Maya cooked Banana Oat Pancakes", at: hoursAgo(1) },
+    ],
+  });
+  await Household.collection.deleteMany({ inviteCode: "APT4BX" });
+  await household.save();
+
+  for (const person of people) {
+    person.household = household._id;
+    await person.save();
   }
 
-  demo.pantry = demoPantry;
-  demo.shoppingList = [];
-  demo.stats = { mealsCooked: 4, itemsUsed: 11, itemsSaved: 5 };
-  await demo.save();
+  // Add any sample recipes that aren't in the database yet (keeps existing ones, so bookmarks still work)
+  let added = 0;
+  for (const sample of samples) {
+    if (!(await Recipe.exists({ title: sample.title }))) {
+      await Recipe.create({ ...sample, author: alex._id });
+      added += 1;
+    }
+  }
 
-  await Recipe.deleteMany({ author: demo._id });
-  await Recipe.insertMany(
-    samples.map((sample) => ({ ...sample, author: demo._id })),
-  );
-
-  console.log(`Added ${samples.length} sample recipes.`);
-  console.log(`Demo login:  ${DEMO_EMAIL}  /  ${DEMO_PASSWORD}`);
+  console.log(`Recipes: ${added} added, ${samples.length - added} already there.`);
+  console.log(`Household "Apt 4B" (invite code APT4BX) with ${people.map((p) => p.name).join(", ")}`);
+  console.log(`Logins (password ${DEMO_PASSWORD}): ${people.map((p) => p.email).join(", ")}`);
 } catch (err) {
   console.error("Seeding failed:", err.message);
   process.exitCode = 1;

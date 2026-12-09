@@ -8,6 +8,7 @@ import recipeRoutes from "./routes/recipes.js";
 import bookmarkRoutes from "./routes/bookmarks.js";
 import pantryRoutes from "./routes/pantry.js";
 import shoppingRoutes from "./routes/shopping.js";
+import householdRoutes from "./routes/household.js";
 
 const {
   MONGO_URI,
@@ -47,6 +48,7 @@ app.use("/api/recipes", recipeRoutes);
 app.use("/api/bookmarks", bookmarkRoutes);
 app.use("/api/pantry", pantryRoutes);
 app.use("/api/shopping", shoppingRoutes);
+app.use("/api/household", householdRoutes);
 
 app.use("/api", (req, res) => {
   res.status(404).json({ error: "Not found." });

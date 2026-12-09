@@ -7,7 +7,7 @@ import { useKitchen } from '../context/useKitchen'
 import { useToast } from '../context/useToast'
 
 function ShoppingList() {
-  const { shopping, error, addToShopping, toggleShopping, removeShopping, checkout } = useKitchen()
+  const { shopping, household, error, addToShopping, claimShopping, toggleShopping, removeShopping, checkout } = useKitchen()
   const showToast = useToast()
   const [name, setName] = useState('')
   const [formError, setFormError] = useState('')
@@ -26,14 +26,14 @@ function ShoppingList() {
     e.preventDefault()
     const clean = name.trim()
     if (!clean) {
-      setFormError('Type what you need to buy.')
+      setFormError('Type what the house needs.')
       return
     }
     setBusy(true)
     setFormError('')
     try {
       const added = await addToShopping([clean])
-      showToast(added ? `Added ${clean} to your list.` : `${clean} is already on your list.`)
+      showToast(added ? `Added ${clean} to the house list.` : `${clean} is already on the list.`)
       setName('')
     } catch (err) {
       setFormError(err.message)
@@ -42,22 +42,45 @@ function ShoppingList() {
     }
   }
 
-  const toBuy = shopping?.filter((item) => !item.checked) ?? []
-  const bought = shopping?.filter((item) => item.checked) ?? []
+  const list = shopping ?? []
+  const unclaimed = list.filter((item) => !item.checked && !item.claimedBy)
+  const mineToGet = list.filter((item) => !item.checked && item.claimedByMe)
+  const othersGetting = list.filter((item) => !item.checked && item.claimedBy && !item.claimedByMe)
+  const inMyBasket = list.filter((item) => item.checked && item.checkedByMe)
+  const inOtherBaskets = list.filter((item) => item.checked && !item.checkedByMe)
 
   const row = (item) => (
-    <li key={item._id} className="flex items-center gap-3 rounded-2xl bg-white px-5 py-3 shadow-sm">
+    <li key={item._id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-white px-5 py-3 shadow-sm">
       <input
         id={`item-${item._id}`}
         type="checkbox"
         checked={item.checked}
         onChange={(e) => run(() => toggleShopping(item._id, e.target.checked))}
         className="h-5 w-5 accent-chocolate"
+        aria-describedby={`item-${item._id}-note`}
       />
-      <label htmlFor={`item-${item._id}`} className="flex-1 cursor-pointer">
+      <label htmlFor={`item-${item._id}`} className="min-w-40 flex-1 cursor-pointer">
         <span className={`text-lg font-bold capitalize ${item.checked ? 'line-through' : ''}`}>{item.name}</span>
-        {item.recipeTitle && <span className="block text-sm">for {item.recipeTitle}</span>}
+        <span id={`item-${item._id}-note`} className="block text-sm">
+          {[item.recipeTitle && `for ${item.recipeTitle}`, item.addedByName && `added by ${item.addedByName}`]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
       </label>
+
+      {!item.checked &&
+        (item.claimedByMe ? (
+          <Button variant="outline" onClick={() => run(() => claimShopping(item._id))}>
+            Never mind
+          </Button>
+        ) : item.claimedBy ? (
+          <span className="rounded-full bg-cream px-3 py-1 text-sm font-bold">{item.claimedByName} is getting it</span>
+        ) : (
+          <Button variant="accent" onClick={() => run(() => claimShopping(item._id), `Thanks! You're picking up ${item.name}.`)}>
+            I'll get it
+          </Button>
+        ))}
+
       <button
         type="button"
         onClick={() => run(() => removeShopping(item._id))}
@@ -69,26 +92,39 @@ function ShoppingList() {
     </li>
   )
 
+  const group = (title, items, extra) =>
+    items.length > 0 && (
+      <section className="mt-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-title text-2xl font-bold">
+            {title} ({items.length})
+          </h2>
+          {extra}
+        </div>
+        <ul className="mt-3 flex flex-col gap-2">{items.map(row)}</ul>
+      </section>
+    )
+
   return (
     <div className="pb-24">
       <Navbar />
       <PageHeader
         icon="🛒"
-        title="Shopping List"
-        subtitle="Only buy what you're missing. Tick items as you shop, then move them into your pantry in one go."
+        title="House Shopping List"
+        subtitle={`One list for everyone in ${household?.name ?? 'the house'}. Say "I'll get it" so two people don't buy the same thing.`}
       />
 
       <main className="mx-auto max-w-3xl px-4">
         <form onSubmit={handleAdd} className="mt-8 flex flex-col gap-2 rounded-3xl bg-white p-6 shadow-md" noValidate>
           <label htmlFor="shopping-name" className="font-bold">
-            Add an item
+            Add something the house needs
           </label>
           <div className="flex gap-2">
             <input
               id="shopping-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. lemons"
+              placeholder="e.g. dish soap"
               maxLength={80}
               aria-invalid={Boolean(formError)}
               className="min-w-0 flex-1 rounded-full border-2 border-graham px-4 py-2 focus:outline-none focus:ring-2 focus:ring-toast"
@@ -105,15 +141,15 @@ function ShoppingList() {
         </form>
 
         {error && <p className="mt-8 text-center text-lg">{error}</p>}
-        {!error && shopping === null && <p className="mt-8 text-center text-lg">Loading your list...</p>}
+        {!error && shopping === null && <p className="mt-8 text-center text-lg">Loading the list...</p>}
 
         {shopping?.length === 0 && (
           <div className="mt-8 rounded-3xl bg-white px-8 py-12 text-center shadow-md">
             <p className="text-5xl" aria-hidden="true">📝</p>
             <h2 className="mt-4 font-title text-3xl font-bold">Nothing to buy</h2>
             <p className="mx-auto mt-3 max-w-md text-lg">
-              Open a recipe and press <strong>Add missing to shopping list</strong>, and only the ingredients you don't
-              already have will land here.
+              Open a recipe and press <strong>Add missing to the house list</strong>. Only things nobody in the house has
+              will land here.
             </p>
             <Link to="/" className="mt-6 inline-block rounded-full bg-toast-dark px-6 py-3 font-bold text-white hover:bg-chocolate">
               Find a recipe
@@ -121,29 +157,20 @@ function ShoppingList() {
           </div>
         )}
 
-        {toBuy.length > 0 && (
-          <section className="mt-8">
-            <h2 className="font-title text-2xl font-bold">To buy ({toBuy.length})</h2>
-            <ul className="mt-3 flex flex-col gap-2">{toBuy.map(row)}</ul>
-          </section>
+        {group(
+          'In my basket',
+          inMyBasket,
+          <Button
+            variant="accent"
+            onClick={() => run(checkout, (moved) => `Moved ${moved} ${moved === 1 ? 'item' : 'items'} onto your shelf in the fridge.`)}
+          >
+            I'm home: put it in the fridge
+          </Button>,
         )}
-
-        {bought.length > 0 && (
-          <section className="mt-8">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-title text-2xl font-bold">In the basket ({bought.length})</h2>
-              <Button
-                variant="accent"
-                onClick={() =>
-                  run(checkout, (moved) => `Moved ${moved} ${moved === 1 ? 'item' : 'items'} into your pantry.`)
-                }
-              >
-                Move to my pantry
-              </Button>
-            </div>
-            <ul className="mt-3 flex flex-col gap-2">{bought.map(row)}</ul>
-          </section>
-        )}
+        {group("I'm getting", mineToGet)}
+        {group('Nobody has said yet', unclaimed)}
+        {group('Roommates are getting', othersGetting)}
+        {group("In a roommate's basket", inOtherBaskets)}
       </main>
     </div>
   )

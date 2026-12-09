@@ -1,20 +1,5 @@
 import mongoose from "mongoose";
 
-// One thing the user has at home. expiresOn is optional.
-const pantryItemSchema = new mongoose.Schema({
-  name: { type: String, required: true, trim: true, lowercase: true, maxlength: 80 },
-  expiresOn: { type: Date, default: null },
-  addedAt: { type: Date, default: Date.now },
-});
-
-// One thing the user needs to buy, optionally for a specific recipe
-const shoppingItemSchema = new mongoose.Schema({
-  name: { type: String, required: true, trim: true, lowercase: true, maxlength: 80 },
-  recipe: { type: mongoose.Schema.Types.ObjectId, ref: "Recipe", default: null },
-  recipeTitle: { type: String, trim: true, maxlength: 100, default: "" },
-  checked: { type: Boolean, default: false },
-});
-
 const userSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 60 },
@@ -29,8 +14,8 @@ const userSchema = new mongoose.Schema(
 
     bookmarks: [{ type: mongoose.Schema.Types.ObjectId, ref: "Recipe" }],
 
-    pantry: { type: [pantryItemSchema], default: [] },
-    shoppingList: { type: [shoppingItemSchema], default: [] },
+    // The shared kitchen this user lives in. Created automatically the first time it's needed.
+    household: { type: mongoose.Schema.Types.ObjectId, ref: "Household", default: null },
 
     // Shown on the dashboard so users can see the difference they make
     stats: {

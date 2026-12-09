@@ -8,6 +8,7 @@ import RecipeDetail from "./components/RecipeDetail";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Pantry from "./components/Pantry";
 import ShoppingList from "./components/ShoppingList";
+import Household from "./components/Household";
 
 import { Routes, Route } from "react-router";
 
@@ -35,6 +36,14 @@ function App() {
         element={
           <ProtectedRoute>
             <ShoppingList />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/household"
+        element={
+          <ProtectedRoute>
+            <Household />
           </ProtectedRoute>
         }
       />

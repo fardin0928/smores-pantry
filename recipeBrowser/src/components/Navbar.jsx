@@ -30,17 +30,21 @@ const Navbar = () => {
       </NavLink>
 
       <NavLink to="/pantry" className={linkClass}>
-        My Pantry
+        Fridge
       </NavLink>
 
       <NavLink to="/shopping" className={linkClass}>
-        Shopping List
+        Shopping
         {toBuy > 0 && (
           <span className="ml-1 rounded-full bg-graham px-2 text-sm font-bold text-chocolate">
             {toBuy}
             <span className="sr-only"> items to buy</span>
           </span>
         )}
+      </NavLink>
+
+      <NavLink to="/household" className={linkClass}>
+        Household
       </NavLink>
 
       <NavLink to="/bookmarks" className={linkClass}>

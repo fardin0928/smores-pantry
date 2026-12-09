@@ -40,6 +40,26 @@ export const isStaple = (name) => ALWAYS_HAVE.has(normalize(name))
 export const findInPantry = (pantry, ingredientName) =>
   pantry.find((item) => sameIngredient(item.name, ingredientName)) ?? null
 
+// Food the user may cook with: their own, plus anything a roommate marked free
+export const canUse = (item) => item.mine || item.shared
+
+// Where an ingredient would come from in the shared fridge:
+//   staple  – salt, pepper, water: assumed
+//   mine    – the user has it
+//   free    – a roommate marked theirs as free for anyone
+//   ask     – a roommate has it but it's theirs (ask first)
+//   missing – nobody has it, so it goes on the shopping list
+export function locate(pantry, ingredientName) {
+  if (isStaple(ingredientName)) return { status: 'staple', item: null }
+  const matches = pantry.filter((item) => sameIngredient(item.name, ingredientName))
+  const own = matches.find((item) => item.mine)
+  if (own) return { status: 'mine', item: own }
+  const free = matches.find((item) => item.shared)
+  if (free) return { status: 'free', item: free }
+  if (matches[0]) return { status: 'ask', item: matches[0] }
+  return { status: 'missing', item: null }
+}
+
 // ---- Dates ----
 // Expiry dates are stored as midnight UTC of the day the user picked,
 // so they are compared against today's date written the same way.

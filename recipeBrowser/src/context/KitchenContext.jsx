@@ -3,81 +3,130 @@ import { api } from '../api'
 import { useAuth } from './useAuth'
 import { KitchenContext } from './kitchenContext'
 
-// Holds the logged-in user's pantry and shopping list so every page sees the same data.
-// Each action calls the server and then stores what it sends back.
+const empty = { owner: null, pantry: null, shopping: null, household: null, error: '' }
+
+// Holds the shared fridge (pantry), shopping list and household for whoever is logged in,
+// so every page sees the same data. Each action calls the server and stores what it sends back.
 export function KitchenProvider({ children }) {
   const { user } = useAuth()
   const userId = user?.id
-  const [kitchen, setKitchen] = useState({ owner: null, pantry: null, shopping: null, error: '' })
+  const [kitchen, setKitchen] = useState(empty)
+
+  const load = useCallback(async () => {
+    const [pantry, shopping, household] = await Promise.all([
+      api('/pantry'),
+      api('/shopping'),
+      api('/household'),
+    ])
+    return { pantry, shopping: shopping.shoppingList, household }
+  }, [])
 
   useEffect(() => {
     if (!userId) return
     let ignore = false
-    Promise.all([api('/pantry'), api('/shopping')])
-      .then(([pantry, shopping]) => {
-        if (!ignore) setKitchen({ owner: userId, pantry, shopping, error: '' })
-      })
-      .catch((err) => {
-        if (!ignore) setKitchen({ owner: userId, pantry: [], shopping: [], error: err.message })
-      })
+    const refresh = () =>
+      load()
+        .then((data) => {
+          if (!ignore) setKitchen({ owner: userId, ...data, error: '' })
+        })
+        .catch((err) => {
+          if (!ignore) setKitchen((k) => ({ ...empty, ...k, owner: userId, error: err.message }))
+        })
+
+    refresh()
+    // Roommates change things too: catch up whenever the user comes back to the tab
+    const onFocus = () => document.visibilityState === 'visible' && refresh()
+    document.addEventListener('visibilitychange', onFocus)
     return () => {
       ignore = true
+      document.removeEventListener('visibilitychange', onFocus)
     }
-  }, [userId])
+  }, [userId, load])
 
   // Only show data that belongs to whoever is logged in right now
-  const mine = userId && kitchen.owner === userId
-  const pantry = mine ? kitchen.pantry : null
-  const shopping = mine ? kitchen.shopping : null
+  const mine = Boolean(userId) && kitchen.owner === userId
 
-  const setPantry = useCallback((next) => setKitchen((k) => ({ ...k, pantry: next })), [])
-  const setShopping = useCallback((next) => setKitchen((k) => ({ ...k, shopping: next })), [])
+  const patch = useCallback((next) => setKitchen((k) => ({ ...k, ...next })), [])
+  const reloadHousehold = async () => patch({ household: await api('/household') })
 
+  // ---- Fridge ----
   const addPantryItems = async (items) => {
-    setPantry(await api('/pantry', { method: 'POST', body: { items } }))
+    patch({ pantry: await api('/pantry', { method: 'POST', body: { items } }) })
+    reloadHousehold()
   }
-  const updateExpiry = async (id, expiresOn) => {
-    setPantry(await api(`/pantry/${id}`, { method: 'PATCH', body: { expiresOn } }))
+  const updatePantryItem = async (id, changes) => {
+    patch({ pantry: await api(`/pantry/${id}`, { method: 'PATCH', body: changes }) })
+  }
+  const claimPantryItem = async (id) => {
+    patch({ pantry: await api(`/pantry/${id}/claim`, { method: 'POST' }) })
+    reloadHousehold()
   }
   const removePantryItem = async (id) => {
-    setPantry(await api(`/pantry/${id}`, { method: 'DELETE' }))
+    patch({ pantry: await api(`/pantry/${id}`, { method: 'DELETE' }) })
   }
 
+  // ---- Shopping ----
   const addToShopping = async (items, recipeId) => {
     const data = await api('/shopping', { method: 'POST', body: { items, recipeId } })
-    setShopping(data.shoppingList)
+    patch({ shopping: data.shoppingList })
     return data.added
   }
+  const claimShopping = async (id) => {
+    patch({ shopping: (await api(`/shopping/${id}/claim`, { method: 'POST' })).shoppingList })
+  }
   const toggleShopping = async (id, checked) => {
-    setShopping(await api(`/shopping/${id}`, { method: 'PATCH', body: { checked } }))
+    patch({ shopping: (await api(`/shopping/${id}`, { method: 'PATCH', body: { checked } })).shoppingList })
   }
   const removeShopping = async (id) => {
-    setShopping(await api(`/shopping/${id}`, { method: 'DELETE' }))
+    patch({ shopping: (await api(`/shopping/${id}`, { method: 'DELETE' })).shoppingList })
   }
   const checkout = async () => {
     const data = await api('/shopping/checkout', { method: 'POST' })
-    setKitchen((k) => ({ ...k, pantry: data.pantry, shopping: data.shoppingList }))
+    patch({ pantry: data.pantry, shopping: data.shoppingList })
+    reloadHousehold()
     return data.moved
   }
 
+  // ---- Cooking ----
   const cook = async (recipeId, used) => {
     const data = await api(`/recipes/${recipeId}/cook`, { method: 'POST', body: { used } })
-    setPantry(data.pantry)
+    patch({ pantry: data.pantry })
+    reloadHousehold()
     return data
   }
 
+  // ---- Household ----
+  // Joining or leaving changes whose food you can see, so reload everything
+  const switchHousehold = async (path, body) => {
+    await api(path, { method: 'POST', body })
+    const data = await load()
+    setKitchen({ owner: userId, ...data, error: '' })
+    return data.household
+  }
+  const joinHousehold = (code) => switchHousehold('/household/join', { code })
+  const leaveHousehold = () => switchHousehold('/household/leave')
+  const renameHousehold = async (name) => {
+    patch({ household: await api('/household', { method: 'PATCH', body: { name } }) })
+  }
+
   const value = {
-    pantry,
-    shopping,
+    pantry: mine ? kitchen.pantry : null,
+    shopping: mine ? kitchen.shopping : null,
+    household: mine ? kitchen.household : null,
     error: mine ? kitchen.error : '',
     addPantryItems,
-    updateExpiry,
+    updatePantryItem,
+    claimPantryItem,
     removePantryItem,
     addToShopping,
+    claimShopping,
     toggleShopping,
     removeShopping,
     checkout,
     cook,
+    joinHousehold,
+    leaveHousehold,
+    renameHousehold,
   }
 
   return <KitchenContext.Provider value={value}>{children}</KitchenContext.Provider>
