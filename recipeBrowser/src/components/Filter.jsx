@@ -7,7 +7,7 @@ const Filter = ({ value="all", onChange }) => {
             aria-label="Meal type"
             value={value}
             onChange={(e)=> onChange?.(e.target.value)} 
-            className="cursor-pointer rounded-full bg-graham px-4 py-2 focus:outline-none focus:ring-2 focus:ring-toast"
+            className="flex-1 cursor-pointer rounded-full bg-graham px-4 py-2 focus:outline-none focus:ring-2 focus:ring-toast sm:flex-none"
         >   
             <option value="all">All</option>
             {categories.map((category) => (

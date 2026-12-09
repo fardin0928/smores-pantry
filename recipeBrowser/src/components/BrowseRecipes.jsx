@@ -66,6 +66,8 @@ function BrowseRecipes() {
         subtitle="Search by name or ingredient, or filter by meal, diet and cooking time."
       />
 
+      <DailyPick />
+
       <Search filters={filters} onChange={setFilters} />
       <Recipes
         id="recipes"
@@ -73,8 +75,6 @@ function BrowseRecipes() {
         recipes={recipes ?? []}
         message={message}
       />
-
-      <DailyPick />
 
       <div className="fixed bottom-6 right-6">
         <SurpriseButton onClick={surprise} disabled={!recipes?.length} />

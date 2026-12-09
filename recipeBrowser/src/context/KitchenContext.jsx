@@ -34,11 +34,15 @@ export function KitchenProvider({ children }) {
         })
 
     refresh()
-    // Roommates change things too: catch up whenever the user comes back to the tab
-    const onFocus = () => document.visibilityState === 'visible' && refresh()
+    // Roommates change things too: catch up when the user comes back to the tab,
+    // and every 20 seconds while it's open, so food someone took disappears on its own
+    const visible = () => document.visibilityState === 'visible'
+    const onFocus = () => visible() && refresh()
+    const timer = setInterval(onFocus, 20_000)
     document.addEventListener('visibilitychange', onFocus)
     return () => {
       ignore = true
+      clearInterval(timer)
       document.removeEventListener('visibilitychange', onFocus)
     }
   }, [userId, load])
@@ -58,8 +62,14 @@ export function KitchenProvider({ children }) {
     patch({ pantry: await api(`/pantry/${id}`, { method: 'PATCH', body: changes }) })
   }
   const claimPantryItem = async (id) => {
-    patch({ pantry: await api(`/pantry/${id}/claim`, { method: 'POST' }) })
-    reloadHousehold()
+    try {
+      patch({ pantry: await api(`/pantry/${id}/claim`, { method: 'POST' }) })
+      reloadHousehold()
+    } catch (err) {
+      // Someone got there first: reload so the item disappears, then show the message
+      api('/pantry').then((pantry) => patch({ pantry })).catch(() => {})
+      throw err
+    }
   }
   // reason: 'used' (finished it), 'wasted' (threw it out) or nothing (added by mistake)
   const removePantryItem = async (id, reason) => {
@@ -74,7 +84,13 @@ export function KitchenProvider({ children }) {
     return data.added
   }
   const claimShopping = async (id) => {
-    patch({ shopping: (await api(`/shopping/${id}/claim`, { method: 'POST' })).shoppingList })
+    try {
+      patch({ shopping: (await api(`/shopping/${id}/claim`, { method: 'POST' })).shoppingList })
+    } catch (err) {
+      // A roommate claimed it first: show who's getting it now
+      api('/shopping').then((data) => patch({ shopping: data.shoppingList })).catch(() => {})
+      throw err
+    }
   }
   const toggleShopping = async (id, checked) => {
     patch({ shopping: (await api(`/shopping/${id}`, { method: 'PATCH', body: { checked } })).shoppingList })

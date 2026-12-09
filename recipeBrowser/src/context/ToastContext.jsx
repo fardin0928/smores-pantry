@@ -17,7 +17,12 @@ export function ToastProvider({ children }) {
   const showToast = useCallback(
     (message, tone = 'success') => {
       const id = nextId.current++
-      setToasts((list) => [...list.slice(-2), { id, message, tone }])
+      // The same message twice in a row (e.g. a double tap) shows once
+      setToasts((list) =>
+        list.some((t) => t.message === message && t.tone === tone)
+          ? list
+          : [...list.slice(-2), { id, message, tone }],
+      )
       setTimeout(() => dismiss(id), 4500)
     },
     [dismiss],

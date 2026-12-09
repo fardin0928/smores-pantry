@@ -53,8 +53,7 @@ const activeCount = filters.have.length + filters.tags.length + (filters.maxTime
     <div className="max-w-xl mx-auto mt-6 px-4">
       <form
         onSubmit={handleSearch}
-        className="flex items-center gap-1 rounded-full border-2 border-graham bg-white p-1 
-                                              focus-within:ring-2 focus-within:ring-toast"
+        className="flex flex-wrap items-center gap-1 rounded-3xl border-2 border-graham bg-white p-1 focus-within:ring-2 focus-within:ring-toast sm:flex-nowrap sm:rounded-full"
       >
         <input
           type="text"
@@ -62,7 +61,7 @@ const activeCount = filters.have.length + filters.tags.length + (filters.maxTime
           onChange={(e) => setText(e.target.value)}
           placeholder="Search for recipes..."
           aria-label="Search for recipes"
-          className="flex-1 min-w-0 bg-transparent px-4 py-2 focus:outline-none"
+          className="min-w-0 flex-1 basis-full bg-transparent px-4 py-2 focus:outline-none sm:basis-0"
         />
 
         <Filter value={filters.category} onChange={(category) => update({ category })} />

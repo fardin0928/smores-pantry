@@ -4,7 +4,7 @@ import { api } from '../api'
 import { capitalize, categories, dietTags } from '../Filters'
 
 const inputClass =
-  "w-full rounded-full border-2 border-graham bg-white px-4 py-3 focus:outline-none focus:ring-2 focus:ring-toast";
+  "rounded-full border-2 border-graham bg-white px-4 py-3 focus:outline-none focus:ring-2 focus:ring-toast";
 
 function PostRecipe() {
   const navigate = useNavigate();
@@ -116,7 +116,7 @@ function PostRecipe() {
               placeholder="S'mores"
               maxLength={100}
               required
-              className={`${inputClass} font-normal`}
+              className={`${inputClass} w-full font-normal`}
             />
           </label>
   
@@ -127,7 +127,7 @@ function PostRecipe() {
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Melted chocolate under toasted marshmallows"
               maxLength={300}
-              className={`${inputClass} font-normal`}
+              className={`${inputClass} w-full font-normal`}
             />
           </label>
 
@@ -138,7 +138,7 @@ function PostRecipe() {
               value={imageUrl}
               onChange={(e) => setImageUrl(e.target.value)} //Change this to file upload later once we figure that out or have time to
               placeholder="https://..."                     //Else we just keep it as is for now
-              className={`${inputClass} font-normal`}
+              className={`${inputClass} w-full font-normal`}
             />
           </label>
 
@@ -186,7 +186,7 @@ function PostRecipe() {
                   }
                   placeholder="Amount"
                   aria-label={`Ingredient ${index + 1} amount`}
-                  className={`${inputClass} w-32`}
+                  className={`${inputClass} w-24 shrink-0 sm:w-32`}
                 />
                 <input
                   value={item.name}
@@ -195,7 +195,7 @@ function PostRecipe() {
                   }
                   placeholder="Ingredient"
                   aria-label={`Ingredient ${index + 1} name`}
-                  className={`${inputClass} min-w-0 flex-1`}
+                  className={`${inputClass} w-full min-w-0 flex-1`}
                 />
                 {ingredients.length > 1 && (
                   <button
