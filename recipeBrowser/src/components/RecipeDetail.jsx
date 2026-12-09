@@ -145,7 +145,7 @@ const RecipeDetail = () => {
       <Navbar />
 
       <main className="mx-auto mt-10 max-w-4xl px-4">
-        <Link to="/" className="font-bold underline hover:text-toast">
+        <Link to="/recipes" className="font-bold underline hover:text-toast">
           ← Back to recipes
         </Link>
 

@@ -49,7 +49,7 @@ function Bookmarks(){
             </p>
 
             <Link
-                to="/"
+                to="/recipes"
                 className="mt-6 rounded-full bg-toast-dark px-6 py-3 font-bold text-white transition hover:bg-chocolate"
             >
                 Browse Recipes

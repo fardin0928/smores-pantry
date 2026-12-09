@@ -151,7 +151,7 @@ function ShoppingList() {
               Open a recipe and press <strong>Add missing to the house list</strong>. Only things nobody in the house has
               will land here.
             </p>
-            <Link to="/" className="mt-6 inline-block rounded-full bg-toast-dark px-6 py-3 font-bold text-white hover:bg-chocolate">
+            <Link to="/recipes" className="mt-6 inline-block rounded-full bg-toast-dark px-6 py-3 font-bold text-white hover:bg-chocolate">
               Find a recipe
             </Link>
           </div>

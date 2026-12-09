@@ -29,6 +29,10 @@ const Navbar = () => {
         Home
       </NavLink>
 
+      <NavLink to="/recipes" className={linkClass}>
+        Recipes
+      </NavLink>
+
       <NavLink to="/pantry" className={linkClass}>
         Fridge
       </NavLink>
