@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!recipeBrowser/.env.production
 
 # Installed packages and build output
 node_modules/
