@@ -25,6 +25,9 @@ if (!MONGO_URI || !JWT_SECRET) {
 
 const app = express();
 
+// Hosts like Render sit behind one proxy; this lets the login rate limit see each visitor's real IP
+app.set("trust proxy", 1);
+
 app.use(helmet());
 app.use(
   cors({ origin: CLIENT_ORIGIN.split(",").map((origin) => origin.trim()) }),

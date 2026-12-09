@@ -1,0 +1,16 @@
+# Netlify hosts the React frontend, which lives in recipeBrowser/
+[build]
+  base = "recipeBrowser"
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  # Vite needs Node 20.19+ or 22.12+
+  NODE_VERSION = "22"
+
+# Send every page (/pantry, /recipes/123, ...) to the React app so refreshing
+# or opening a link directly doesn't show Netlify's "Page not found"
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
