@@ -27,6 +27,11 @@ export function AuthProvider({ children }) {
   const login = (email, password) => authenticate('/auth/login', { email, password })
   const signup = (name, email, password) => authenticate('/auth/signup', { name, email, password })
 
+  // Diet and allergies: { tags: ['vegetarian'], allergies: ['nuts'] }
+  const saveDiet = async (diet) => {
+    setUser(await api('/auth/me/diet', { method: 'PATCH', body: diet }))
+  }
+
   const logout = () => {
     setToken(null)
     setUser(null)
@@ -49,7 +54,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, signup, logout, toggleBookmark }}>
+    <AuthContext.Provider value={{ user, loading, login, signup, logout, toggleBookmark, saveDiet }}>
       {children}
     </AuthContext.Provider>
   )

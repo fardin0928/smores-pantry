@@ -1,4 +1,8 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
+import MoneyPanel from './MoneyPanel'
+import WasteReport from './WasteReport'
+import DietPanel from './DietPanel'
 import Navbar from './Navbar'
 import Button from './Button'
 import PageHeader from './PageHeader'
@@ -16,6 +20,13 @@ const timeAgo = (date) => {
   return `${days} ${days === 1 ? 'day' : 'days'} ago`
 }
 
+const TABS = [
+  ['overview', 'Overview'],
+  ['money', 'Money'],
+  ['waste', 'Waste report'],
+  ['diets', 'Diets & allergies'],
+]
+
 const inputClass =
   'min-w-0 flex-1 rounded-full border-2 border-graham bg-white px-4 py-2 focus:outline-none focus:ring-2 focus:ring-toast'
 
@@ -27,6 +38,8 @@ function Household() {
   const [newName, setNewName] = useState(null) // null = not editing
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const tab = TABS.some(([key]) => key === params.get('tab')) ? params.get('tab') : 'overview'
 
   const alone = household?.members.length === 1
 
@@ -125,6 +138,25 @@ function Household() {
               </form>
             )}
 
+            <div className="mt-8 flex flex-wrap gap-2" role="tablist" aria-label="Household sections">
+              {TABS.map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === key}
+                  onClick={() => setParams(key === 'overview' ? {} : { tab: key })}
+                  className={`cursor-pointer rounded-full border-2 border-chocolate px-4 py-1 font-bold ${
+                    tab === key ? 'bg-chocolate text-cream' : 'bg-white hover:bg-graham'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {tab === 'overview' && (
+              <>
             <div className="mt-8 grid gap-6 md:grid-cols-2">
               <section className="rounded-3xl bg-chocolate p-6 text-cream">
                 <h2 className="font-title text-2xl font-bold">{alone ? 'Invite your roommates' : 'Invite code'}</h2>
@@ -262,6 +294,12 @@ function Household() {
                 )}
               </section>
             )}
+              </>
+            )}
+
+            {tab === 'money' && <MoneyPanel />}
+            {tab === 'waste' && <WasteReport />}
+            {tab === 'diets' && <DietPanel />}
           </>
         )}
       </main>

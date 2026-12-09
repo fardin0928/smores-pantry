@@ -5,6 +5,7 @@ import requireAuth from "../middleware/auth.js";
 import { normalize } from "../lib/match.js";
 import { MAX_ITEMS, firstName, log, memberNames, pantryView, shoppingView, withKitchen } from "../lib/household.js";
 import { addToPantry, readName } from "./pantry.js";
+import { toCents } from "../lib/money.js";
 
 const router = Router();
 router.use(requireAuth, withKitchen);
@@ -93,26 +94,53 @@ router.delete("/:itemId", async (req, res) => {
   await send(req, res);
 });
 
-// Everything *I* ticked goes into the fridge as mine
+// Everything *I* ticked goes into the fridge as mine.
+// Body (optional): { paid: 12.5, split: true } — split the cost with the house. Food the house paid for is free for anyone.
 router.post("/checkout", async (req, res) => {
   const bought = req.household.shoppingList.filter((item) => item.checked && item.checkedBy?.equals(req.me._id));
   if (bought.length === 0) {
     return res.status(400).json({ error: "Tick the items you bought first." });
   }
+
+  const wantsSplit = req.body?.split === true && req.household.members.length > 1;
+  let amountCents = null;
+  if (req.body?.paid !== undefined && req.body?.paid !== null && req.body?.paid !== "") {
+    amountCents = toCents(req.body.paid);
+    if (amountCents === null) {
+      return res.status(400).json({ error: "Enter what you paid, like 12.50 (up to $10,000)." });
+    }
+  }
+  if (wantsSplit && amountCents === null) {
+    return res.status(400).json({ error: "Enter what you paid so it can be split." });
+  }
+
   addToPantry(
     req.household,
     req.me._id,
-    bought.map((item) => ({ name: item.name, expiresOn: null })),
+    bought.map((item) => ({ name: item.name, expiresOn: null, shared: wantsSplit })),
   );
+  if (wantsSplit) {
+    req.household.ledger.push({
+      kind: "purchase",
+      paidBy: req.me._id,
+      amountCents,
+      note: bought.map((i) => i.name).join(", ").slice(0, 120),
+      splitAmong: req.household.members,
+    });
+  }
   const boughtIds = new Set(bought.map((item) => String(item._id)));
   req.household.shoppingList = req.household.shoppingList.filter((item) => !boughtIds.has(String(item._id)));
-  log(req.household, `${firstName(req.me)} brought home ${bought.map((i) => i.name).join(", ")}`);
+  log(
+    req.household,
+    `${firstName(req.me)} brought home ${bought.map((i) => i.name).join(", ")}` +
+      (wantsSplit ? ` ($${(amountCents / 100).toFixed(2)}, split with the house)` : ""),
+  );
   await req.household.save();
 
   const names = await memberNames(req.household);
   await send(req, res, 200, {
     moved: bought.length,
-    pantry: pantryView(req.household, req.me._id, names),
+    pantry: pantryView(req.household, req.me._id, names, req.me.diet),
   });
 });
 

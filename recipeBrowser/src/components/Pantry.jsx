@@ -31,17 +31,42 @@ const OwnerTag = ({ item }) => (
 )
 
 const PantryRow = ({ item, onRemove, onChange, onClaim }) => (
-  <li className="flex flex-wrap items-center gap-3 rounded-2xl bg-white px-5 py-3 shadow-sm">
-    <span className="min-w-32 flex-1 text-lg font-bold capitalize">{item.name}</span>
+  <li className="rounded-2xl bg-white px-5 py-3 shadow-sm">
+    <div className="flex flex-wrap items-center gap-3">
+      <span className="min-w-32 flex-1 text-lg font-bold capitalize">
+        {item.leftover && <span aria-hidden="true">🍲 </span>}
+        {item.name}
+      </span>
 
-    <OwnerTag item={item} />
+      <OwnerTag item={item} />
 
-    <span className={`rounded-full px-3 py-1 text-sm font-bold ${expiryTone(item.expiresOn)}`}>
-      {expiryLabel(item.expiresOn)}
-    </span>
+      {item.warnings?.length > 0 && (
+        <span className="rounded-full bg-berry px-3 py-1 text-sm font-bold text-white">
+          ⚠ {item.warnings.join(', ')}
+        </span>
+      )}
 
-    {item.mine ? (
-      <>
+      <span className={`rounded-full px-3 py-1 text-sm font-bold ${expiryTone(item.expiresOn)}`}>
+        {expiryLabel(item.expiresOn)}
+      </span>
+
+      {!item.mine &&
+        (item.shared ? (
+          <>
+            <span className="rounded-full bg-leaf px-3 py-1 text-sm font-bold text-white">Free</span>
+            <Button variant="accent" onClick={() => onClaim(item)}>
+              Take it
+            </Button>
+          </>
+        ) : (
+          <span className="text-sm">
+            <span aria-hidden="true">🔒</span> Ask {item.ownerName} first
+          </span>
+        ))}
+    </div>
+
+    {item.mine && (
+      <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-cream pt-3">
         <label className="flex cursor-pointer items-center gap-2 text-sm font-bold">
           <input
             type="checkbox"
@@ -51,8 +76,9 @@ const PantryRow = ({ item, onRemove, onChange, onClaim }) => (
           />
           Free for anyone
         </label>
-        <label className="text-sm">
-          <span className="sr-only">Use-by date for {item.name}</span>
+        <label className="flex items-center gap-2 text-sm">
+          <span className="font-bold">Use by</span>
+          <span className="sr-only">for {item.name}</span>
           <input
             type="date"
             value={toDateInput(item.expiresOn)}
@@ -60,21 +86,24 @@ const PantryRow = ({ item, onRemove, onChange, onClaim }) => (
             className="rounded-full border-2 border-graham px-3 py-1"
           />
         </label>
-        <Button variant="outline" onClick={() => onRemove(item)} aria-label={`Remove ${item.name}`}>
-          Remove
-        </Button>
-      </>
-    ) : item.shared ? (
-      <>
-        <span className="rounded-full bg-leaf px-3 py-1 text-sm font-bold text-white">Free</span>
-        <Button variant="accent" onClick={() => onClaim(item)}>
-          Take it
-        </Button>
-      </>
-    ) : (
-      <span className="text-sm">
-        <span aria-hidden="true">🔒</span> Ask {item.ownerName} first
-      </span>
+        <div className="ml-auto flex items-center gap-2">
+          <Button variant="outline" onClick={() => onRemove(item, 'used')} aria-label={`Used up ${item.name}`}>
+            Used it
+          </Button>
+          <Button variant="outline" onClick={() => onRemove(item, 'wasted')} aria-label={`Threw out ${item.name}`}>
+            Threw out
+          </Button>
+          <button
+            type="button"
+            onClick={() => onRemove(item)}
+            aria-label={`Remove ${item.name} (added by mistake)`}
+            title="Added by mistake"
+            className="cursor-pointer rounded-full px-2 text-2xl leading-none hover:bg-cream"
+          >
+            ×
+          </button>
+        </div>
+      </div>
     )}
   </li>
 )
@@ -138,14 +167,23 @@ function Pantry() {
   const attempt = (action, success) => async (item, ...args) => {
     try {
       await action(item, ...args)
-      if (success) showToast(success(item, ...args))
+      const message = success?.(item, ...args)
+      if (message) showToast(message)
     } catch (err) {
       showToast(err.message, 'error')
     }
   }
 
   const handlers = {
-    onRemove: attempt((item) => removePantryItem(item._id), (item) => `Removed ${item.name}.`),
+    onRemove: attempt(
+      (item, reason) => removePantryItem(item._id, reason),
+      (item, reason) =>
+        reason === 'used'
+          ? `Nice, ${item.name} got used. That counts towards the house total.`
+          : reason === 'wasted'
+            ? `Logged ${item.name} as thrown out. It'll show in the waste report.`
+            : `Removed ${item.name}.`,
+    ),
     onChange: attempt(
       (item, changes) => updatePantryItem(item._id, changes),
       (item, changes) =>

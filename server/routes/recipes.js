@@ -4,9 +4,11 @@ import Recipe, { CATEGORIES, TAGS } from "../models/Recipe.js";
 import User from "../models/User.js";
 import requireAuth from "../middleware/auth.js";
 import { analyzeRecipe, byBestMatch, isExpiring } from "../lib/match.js";
+import { houseFit, recipeProblems } from "../lib/diet.js";
 import {
   firstName,
   log,
+  logFood,
   memberNames,
   pantryView,
   privateToOthers,
@@ -130,11 +132,16 @@ router.get("/", async (req, res) => {
   res.json(matches);
 });
 
+// "Not for Maya" lists roommates only; the viewer's own problems are reported separately
+const roommatesOnly = (fit, meId) => ({ ...fit, notFor: fit.notFor.filter((p) => !p._id.equals(meId)) });
+
 // Every recipe ranked against what this user can use: their own food plus roommates' free food
 router.get("/for-me", requireAuth, withKitchen, async (req, res) => {
   const { household, me } = req;
   const names = await memberNames(household);
-  const usable = usableBy(household, me._id);
+  // Ingredients only: leftover meals aren't used to make other recipes
+  const usable = usableBy(household, me._id).filter((item) => !item.leftover);
+  const members = await User.find({ _id: { $in: household.members } }, "name diet");
   const othersPrivate = privateToOthers(household, me._id).map((item) => ({
     name: item.name,
     ownerName: names.get(String(item.owner)) ?? "A roommate",
@@ -146,16 +153,24 @@ router.get("/for-me", requireAuth, withKitchen, async (req, res) => {
 
   const recipes = await Recipe.find(filter).limit(300).populate("author", "name");
   const ranked = recipes
-    .map((recipe) => ({ ...recipe.toObject(), ...analyzeRecipe(recipe, usable, Date.now(), othersPrivate) }))
+    .map((recipe) => ({
+      ...recipe.toObject(),
+      ...analyzeRecipe(recipe, usable, Date.now(), othersPrivate),
+      // Diet and allergy check: for me, and for everyone in the house
+      myProblems: recipeProblems(recipe, me.diet),
+      house: roommatesOnly(houseFit(recipe, members), me._id),
+    }))
     .filter((recipe) => recipe.have.length > 0)
     .sort(byBestMatch);
 
-  const view = pantryView(household, me._id, names);
+  const view = pantryView(household, me._id, names, me.diet);
   res.json({
     household: { name: household.name, members: household.members.length },
     usableCount: usable.length,
     expiring: view.filter((item) => (item.mine || item.shared) && isExpiring(item)),
     freeFromOthers: view.filter((item) => item.shared && !item.mine),
+    leftovers: view.filter((item) => item.leftover && (item.mine || item.shared)),
+    hasDiets: members.some((m) => (m.diet?.tags?.length ?? 0) + (m.diet?.allergies?.length ?? 0) > 0),
     stats: me.stats,
     recipes: ranked,
   });
@@ -178,6 +193,22 @@ router.get("/daily", async (req, res) => {
     .skip(day % count)
     .populate("author", "name");
   res.json(recipe);
+});
+
+// Who in the household can eat this recipe, and why not
+router.get("/:id/house", requireAuth, withKitchen, async (req, res) => {
+  const recipe = mongoose.isValidObjectId(req.params.id) ? await Recipe.findById(req.params.id) : null;
+  if (!recipe) return res.status(404).json({ error: "Recipe not found." });
+  const members = await User.find({ _id: { $in: req.household.members } }, "name diet");
+  res.json({
+    members: members.map((m) => ({
+      _id: m._id,
+      name: m.name.split(" ")[0],
+      me: m._id.equals(req.me._id),
+      hasDiet: (m.diet?.tags?.length ?? 0) + (m.diet?.allergies?.length ?? 0) > 0,
+      problems: recipeProblems(recipe, m.diet),
+    })),
+  });
 });
 
 router.get("/:id", async (req, res) => {
@@ -204,7 +235,8 @@ router.post("/", requireAuth, async (req, res) => {
 });
 
 // "I cooked this": takes the chosen items out of the fridge and updates the cook's stats.
-// You can use your own food and anything a roommate marked free. Body: { used: [pantryItemId, ...] }
+// You can use your own food and anything a roommate marked free.
+// Body: { used: [pantryItemId, ...], leftovers: { add: true, shared: true } }
 router.post("/:id/cook", requireAuth, withKitchen, async (req, res) => {
   const recipe = mongoose.isValidObjectId(req.params.id) ? await Recipe.findById(req.params.id, "title") : null;
   if (!recipe) return res.status(404).json({ error: "Recipe not found." });
@@ -224,13 +256,31 @@ router.post("/:id/cook", requireAuth, withKitchen, async (req, res) => {
     ? ` using ${borrowed.map((item) => `${names.get(String(item.owner)) ?? "a roommate"}'s ${item.name}`).join(", ")}`
     : "";
   log(household, `${firstName(me)} cooked ${recipe.title}${thanks}`);
+  logFood(household, "used", used, me._id);
+
+  // Leftovers go back in the fridge for 3 days, free for the house unless the cook says otherwise
+  const leftovers = req.body?.leftovers;
+  if (leftovers?.add === true) {
+    const expiresOn = new Date();
+    expiresOn.setUTCHours(0, 0, 0, 0);
+    expiresOn.setUTCDate(expiresOn.getUTCDate() + 3);
+    const shared = leftovers.shared !== false;
+    household.pantry.push({
+      name: `leftover ${recipe.title}`.toLowerCase().slice(0, 80),
+      expiresOn,
+      owner: me._id,
+      shared,
+      leftover: true,
+    });
+    if (shared) log(household, `${firstName(me)} left some ${recipe.title} in the fridge — free for anyone`);
+  }
 
   me.stats.mealsCooked += 1;
   me.stats.itemsUsed += used.length;
   me.stats.itemsSaved += saved;
   await Promise.all([household.save(), me.save()]);
 
-  res.json({ removed: used.length, saved, stats: me.stats, pantry: pantryView(household, me._id, names) });
+  res.json({ removed: used.length, saved, stats: me.stats, pantry: pantryView(household, me._id, names, me.diet) });
 });
 
 router.delete("/:id", requireAuth, async (req, res) => {

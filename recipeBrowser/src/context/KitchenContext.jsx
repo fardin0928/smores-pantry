@@ -61,8 +61,10 @@ export function KitchenProvider({ children }) {
     patch({ pantry: await api(`/pantry/${id}/claim`, { method: 'POST' }) })
     reloadHousehold()
   }
-  const removePantryItem = async (id) => {
-    patch({ pantry: await api(`/pantry/${id}`, { method: 'DELETE' }) })
+  // reason: 'used' (finished it), 'wasted' (threw it out) or nothing (added by mistake)
+  const removePantryItem = async (id, reason) => {
+    patch({ pantry: await api(`/pantry/${id}`, { method: 'DELETE', params: { reason } }) })
+    if (reason) reloadHousehold()
   }
 
   // ---- Shopping ----
@@ -80,16 +82,18 @@ export function KitchenProvider({ children }) {
   const removeShopping = async (id) => {
     patch({ shopping: (await api(`/shopping/${id}`, { method: 'DELETE' })).shoppingList })
   }
-  const checkout = async () => {
-    const data = await api('/shopping/checkout', { method: 'POST' })
+  // payment: { paid: '12.50', split: true } to split the cost with the house
+  const checkout = async (payment = {}) => {
+    const data = await api('/shopping/checkout', { method: 'POST', body: payment })
     patch({ pantry: data.pantry, shopping: data.shoppingList })
     reloadHousehold()
     return data.moved
   }
 
   // ---- Cooking ----
-  const cook = async (recipeId, used) => {
-    const data = await api(`/recipes/${recipeId}/cook`, { method: 'POST', body: { used } })
+  // leftovers: { add: true, shared: true } puts the rest of the meal back in the fridge
+  const cook = async (recipeId, used, leftovers) => {
+    const data = await api(`/recipes/${recipeId}/cook`, { method: 'POST', body: { used, leftovers } })
     patch({ pantry: data.pantry })
     reloadHousehold()
     return data
@@ -107,6 +111,14 @@ export function KitchenProvider({ children }) {
   const leaveHousehold = () => switchHousehold('/household/leave')
   const renameHousehold = async (name) => {
     patch({ household: await api('/household', { method: 'PATCH', body: { name } }) })
+  }
+
+  // ---- Money ----
+  const addExpense = async (amount, note) => {
+    patch({ household: await api('/household/expenses', { method: 'POST', body: { amount, note } }) })
+  }
+  const settleUp = async (to, amount) => {
+    patch({ household: await api('/household/settle', { method: 'POST', body: { to, amount } }) })
   }
 
   const value = {
@@ -127,6 +139,8 @@ export function KitchenProvider({ children }) {
     joinHousehold,
     leaveHousehold,
     renameHousehold,
+    addExpense,
+    settleUp,
   }
 
   return <KitchenContext.Provider value={value}>{children}</KitchenContext.Provider>

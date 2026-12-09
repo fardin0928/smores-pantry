@@ -18,6 +18,8 @@ const CookPanel = ({ recipe, matches, onClose }) => {
   // Perishables (with a use-by date) are ticked by default; cupboard staples usually aren't finished in one go
   const [picked, setPicked] = useState(() => new Set(matches.filter((m) => m.item.expiresOn).map((m) => m.item._id)))
   const [busy, setBusy] = useState(false)
+  const [keepLeftovers, setKeepLeftovers] = useState(false)
+  const [shareLeftovers, setShareLeftovers] = useState(true)
 
   const toggle = (id) =>
     setPicked((current) => {
@@ -30,9 +32,10 @@ const CookPanel = ({ recipe, matches, onClose }) => {
   const confirm = async () => {
     setBusy(true)
     try {
-      const result = await cook(recipe._id, [...picked])
+      const result = await cook(recipe._id, [...picked], keepLeftovers ? { add: true, shared: shareLeftovers } : undefined)
       const saved = result.saved > 0 ? ` You used ${result.saved} before ${result.saved === 1 ? 'it' : 'they'} expired!` : ''
-      showToast(`Enjoy your ${recipe.title}! Took ${result.removed} out of the fridge.${saved}`)
+      const rest = keepLeftovers ? (shareLeftovers ? ' Leftovers are in the fridge for anyone.' : ' Leftovers are on your shelf.') : ''
+      showToast(`Enjoy your ${recipe.title}! Took ${result.removed} out of the fridge.${saved}${rest}`)
       onClose()
     } catch (err) {
       showToast(err.message, 'error')
@@ -70,6 +73,30 @@ const CookPanel = ({ recipe, matches, onClose }) => {
         </ul>
       )}
 
+      <fieldset className="mt-5 rounded-2xl bg-white p-4">
+        <legend className="sr-only">Leftovers</legend>
+        <label className="flex cursor-pointer items-center gap-3 font-bold">
+          <input
+            type="checkbox"
+            checked={keepLeftovers}
+            onChange={(e) => setKeepLeftovers(e.target.checked)}
+            className="h-5 w-5 accent-chocolate"
+          />
+          🍲 There are leftovers: put them in the fridge (good for 3 days)
+        </label>
+        {keepLeftovers && (
+          <label className="ml-8 mt-2 flex cursor-pointer items-center gap-3">
+            <input
+              type="checkbox"
+              checked={shareLeftovers}
+              onChange={(e) => setShareLeftovers(e.target.checked)}
+              className="h-5 w-5 accent-leaf"
+            />
+            Free for anyone in the house
+          </label>
+        )}
+      </fieldset>
+
       <div className="mt-5 flex flex-wrap gap-3">
         <Button variant="accent" onClick={confirm} disabled={busy}>
           {busy ? 'Saving...' : 'Update the fridge'}
@@ -78,6 +105,58 @@ const CookPanel = ({ recipe, matches, onClose }) => {
           Cancel
         </Button>
       </div>
+    </section>
+  )
+}
+
+// Who in the household can eat this, based on everyone's diet and allergies
+const WhoCanEat = ({ recipeId }) => {
+  const [people, setPeople] = useState(null)
+
+  useEffect(() => {
+    let ignore = false
+    api(`/recipes/${recipeId}/house`)
+      .then((data) => !ignore && setPeople(data.members))
+      .catch(() => !ignore && setPeople([]))
+    return () => {
+      ignore = true
+    }
+  }, [recipeId])
+
+  if (!people?.length) return null
+  const anyDiets = people.some((p) => p.hasDiet)
+
+  return (
+    <section className="mt-6 rounded-3xl border-2 border-graham p-5" aria-labelledby="who-can-eat">
+      <h2 id="who-can-eat" className="font-title text-xl font-bold">
+        Who can eat this?
+      </h2>
+      {anyDiets ? (
+        <>
+          <ul className="mt-3 flex flex-col gap-2">
+            {people.map((person) => (
+              <li key={person._id} className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`rounded-full px-3 py-1 text-sm font-bold text-white ${person.problems.length ? 'bg-berry' : 'bg-leaf'}`}
+                >
+                  {person.problems.length ? '⚠ Not for' : '✓ Fine for'} {person.me ? 'you' : person.name}
+                </span>
+                {person.problems.length > 0 && <span className="text-sm">{person.problems.join(' · ')}</span>}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-sm">
+            Based on ingredient names only. Always check the packet if someone has an allergy.
+          </p>
+        </>
+      ) : (
+        <p className="mt-2">
+          Nobody in the house has set a diet or allergies yet.{' '}
+          <Link to="/household?tab=diets" className="font-bold underline">
+            Add yours
+          </Link>
+        </p>
+      )}
     </section>
   )
 }
@@ -224,6 +303,8 @@ const RecipeDetail = () => {
               )}
 
               {cooking && <CookPanel recipe={recipe} matches={uniqueMatches} onClose={() => setCooking(false)} />}
+
+              {user && <WhoCanEat recipeId={recipe._id} />}
 
               <div className="mt-8 grid gap-8 md:grid-cols-2">
                 <section>

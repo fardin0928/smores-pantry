@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import User from "../models/User.js";
 import Household from "../models/Household.js";
+import { itemWarnings } from "./diet.js";
 
 export const MAX_MEMBERS = 8;
 export const MAX_ITEMS = 300;
@@ -77,11 +78,18 @@ const idOf = (value) => (value ? String(value) : null);
 export const usableBy = (household, userId) =>
   household.pantry.filter((item) => idOf(item.owner) === String(userId) || item.shared);
 
-// Other people's private items, for "Maya has this — ask her"
+// Other people's private ingredients, for "Maya has this — ask her" (leftover meals don't count)
 export const privateToOthers = (household, userId) =>
-  household.pantry.filter((item) => idOf(item.owner) !== String(userId) && !item.shared);
+  household.pantry.filter((item) => idOf(item.owner) !== String(userId) && !item.shared && !item.leftover);
 
-export function pantryView(household, userId, names) {
+// Records food leaving the fridge, for the waste report
+export function logFood(household, kind, items, by) {
+  for (const item of items) household.foodLog.push({ kind, name: item.name, by });
+  if (household.foodLog.length > 2000) household.foodLog = household.foodLog.slice(-2000);
+}
+
+// diet: the viewer's diet, so roommates' food that doesn't suit them gets a warning
+export function pantryView(household, userId, names, diet) {
   return [...household.pantry]
     .sort((a, b) => {
       const left = a.expiresOn ? a.expiresOn.getTime() : Infinity;
@@ -94,9 +102,11 @@ export function pantryView(household, userId, names) {
       expiresOn: item.expiresOn,
       addedAt: item.addedAt,
       shared: item.shared,
+      leftover: item.leftover,
       owner: idOf(item.owner),
       ownerName: names.get(idOf(item.owner)) ?? "A past roommate",
       mine: idOf(item.owner) === String(userId),
+      warnings: idOf(item.owner) === String(userId) ? [] : itemWarnings(item.name, diet),
     }));
 }
 
@@ -126,7 +136,7 @@ export async function moveMember(user, from, to) {
 
   to.members.push(user._id);
   for (const item of theirs) {
-    to.pantry.push({ name: item.name, expiresOn: item.expiresOn, owner: user._id, shared: item.shared });
+    to.pantry.push({ name: item.name, expiresOn: item.expiresOn, owner: user._id, shared: item.shared, leftover: item.leftover });
   }
 
   user.household = to._id;

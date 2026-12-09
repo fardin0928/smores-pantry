@@ -4,6 +4,7 @@ import jwt from "jsonwebtoken";
 import rateLimit from "express-rate-limit";
 import User from "../models/User.js";
 import requireAuth from "../middleware/auth.js";
+import { cleanDiet } from "../lib/diet.js";
 
 const router = Router();
 
@@ -30,6 +31,7 @@ const publicUser = (user) => ({
   email: user.email,
   bookmarks: user.bookmarks.map(String),
   stats: user.stats,
+  diet: cleanDiet(user.diet),
 });
 
 // Routes
@@ -109,6 +111,18 @@ router.get("/me", requireAuth, async (req, res) => {
   if (!user) {
     return res.status(401).json({ error: "Please log in again." });
   }
+  res.json(publicUser(user));
+});
+
+// Save diet and allergies. Body: { tags: ["vegan"], allergies: ["nuts"] }
+router.patch("/me/diet", requireAuth, async (req, res) => {
+  const user = await User.findById(req.userId);
+  if (!user) return res.status(401).json({ error: "Please log in again." });
+  user.diet = cleanDiet({
+    tags: Array.isArray(req.body?.tags) ? req.body.tags : [],
+    allergies: Array.isArray(req.body?.allergies) ? req.body.allergies : [],
+  });
+  await user.save();
   res.json(publicUser(user));
 });
 

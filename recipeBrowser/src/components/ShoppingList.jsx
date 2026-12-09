@@ -12,6 +12,9 @@ function ShoppingList() {
   const [name, setName] = useState('')
   const [formError, setFormError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [paid, setPaid] = useState('')
+  const [split, setSplit] = useState(true)
+  const [payError, setPayError] = useState('')
 
   const run = async (action, success) => {
     try {
@@ -43,6 +46,7 @@ function ShoppingList() {
   }
 
   const list = shopping ?? []
+  const sharedHouse = (household?.members.length ?? 1) > 1
   const unclaimed = list.filter((item) => !item.checked && !item.claimedBy)
   const mineToGet = list.filter((item) => !item.checked && item.claimedByMe)
   const othersGetting = list.filter((item) => !item.checked && item.claimedBy && !item.claimedByMe)
@@ -157,15 +161,66 @@ function ShoppingList() {
           </div>
         )}
 
-        {group(
-          'In my basket',
-          inMyBasket,
-          <Button
-            variant="accent"
-            onClick={() => run(checkout, (moved) => `Moved ${moved} ${moved === 1 ? 'item' : 'items'} onto your shelf in the fridge.`)}
+        {group('In my basket', inMyBasket)}
+        {inMyBasket.length > 0 && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              const splitting = split && sharedHouse
+              if (splitting && !paid.trim()) {
+                setPayError('Enter what you paid so it can be split, or untick "Split with the house".')
+                return
+              }
+              setPayError('')
+              try {
+                const moved = await checkout({ paid: paid.trim() || null, split: splitting })
+                showToast(
+                  splitting
+                    ? `Put ${moved} ${moved === 1 ? 'item' : 'items'} in the fridge for everyone and split ${Number(paid).toFixed(2)} with the house.`
+                    : `Put ${moved} ${moved === 1 ? 'item' : 'items'} on your shelf in the fridge.`,
+                )
+                setPaid('')
+              } catch (err) {
+                setPayError(err.message)
+              }
+            }}
+            className="mt-3 flex flex-col gap-3 rounded-3xl bg-white p-5 shadow-md"
+            noValidate
           >
-            I'm home: put it in the fridge
-          </Button>,
+            <p className="font-title text-xl font-bold">Back from the shop?</p>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="flex flex-col gap-1">
+                <span className="font-bold">
+                  What did you pay? <span className="font-normal">(optional)</span>
+                </span>
+                <span className="flex items-center gap-1">
+                  <span aria-hidden="true">$</span>
+                  <input
+                    value={paid}
+                    onChange={(e) => setPaid(e.target.value)}
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    aria-invalid={Boolean(payError)}
+                    className="w-32 rounded-full border-2 border-graham px-4 py-2 focus:outline-none focus:ring-2 focus:ring-toast"
+                  />
+                </span>
+              </label>
+              {sharedHouse && (
+                <label className="flex cursor-pointer items-center gap-2 pb-2">
+                  <input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} className="h-5 w-5 accent-leaf" />
+                  Split with the house (the food becomes free for everyone)
+                </label>
+              )}
+            </div>
+            {payError && (
+              <p role="alert" className="font-bold text-berry">
+                {payError}
+              </p>
+            )}
+            <Button type="submit" variant="accent" className="self-start">
+              I'm home: put it in the fridge
+            </Button>
+          </form>
         )}
         {group("I'm getting", mineToGet)}
         {group('Nobody has said yet', unclaimed)}

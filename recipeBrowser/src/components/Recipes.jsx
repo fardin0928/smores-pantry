@@ -92,6 +92,22 @@ const Recipes = ({ recipes = [], title = 'Recipes', subtitle, id, message = '', 
                   </p>
                 )}
 
+                {recipe.myProblems?.length > 0 && (
+                  <p className="rounded-xl bg-berry px-3 py-1 text-sm font-bold text-white">
+                    ⚠ Not for you: {recipe.myProblems.join(' · ')}
+                  </p>
+                )}
+
+                {recipe.house?.notFor?.length > 0 && (
+                  <p className="text-sm">
+                    <span aria-hidden="true">⚠ </span>
+                    Not for{' '}
+                    {recipe.house.notFor
+                      .map((p) => `${p.name} (${p.problems.map((x) => x.split(':')[0]).join(', ')})`)
+                      .join(', ')}
+                  </p>
+                )}
+
                 {recipe.roommateHas?.length > 0 && (
                   <p className="text-sm">
                     <span aria-hidden="true">🔒 </span>

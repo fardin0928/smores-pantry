@@ -51,7 +51,8 @@ export const canUse = (item) => item.mine || item.shared
 //   missing – nobody has it, so it goes on the shopping list
 export function locate(pantry, ingredientName) {
   if (isStaple(ingredientName)) return { status: 'staple', item: null }
-  const matches = pantry.filter((item) => sameIngredient(item.name, ingredientName))
+  // Leftover meals aren't ingredients for other recipes
+  const matches = pantry.filter((item) => !item.leftover && sameIngredient(item.name, ingredientName))
   const own = matches.find((item) => item.mine)
   if (own) return { status: 'mine', item: own }
   const free = matches.find((item) => item.shared)

@@ -1,11 +1,12 @@
 import { Router } from "express";
 import mongoose from "mongoose";
 import requireAuth from "../middleware/auth.js";
-import { normalize } from "../lib/match.js";
+import { isExpiring, normalize } from "../lib/match.js";
 import {
   MAX_ITEMS,
   firstName,
   log,
+  logFood,
   memberNames,
   pantryView,
   withKitchen,
@@ -41,7 +42,7 @@ export function addToPantry(household, owner, items) {
 
 const send = async (req, res, status = 200) => {
   const names = await memberNames(req.household);
-  res.status(status).json(pantryView(req.household, req.me._id, names));
+  res.status(status).json(pantryView(req.household, req.me._id, names, req.me.diet));
 };
 
 const findItem = (req) =>
@@ -126,6 +127,19 @@ router.delete("/:itemId", async (req, res) => {
   if (!item.owner.equals(req.me._id)) {
     return res.status(403).json({ error: "Only the person who added it can remove it." });
   }
+
+  // ?reason=used (ate it / finished it) or ?reason=wasted (threw it out). No reason = added by mistake.
+  const { reason } = req.query;
+  if (reason === "used") {
+    logFood(req.household, "used", [item], req.me._id);
+    req.me.stats.itemsUsed += 1;
+    if (isExpiring(item)) req.me.stats.itemsSaved += 1;
+    await req.me.save();
+  } else if (reason === "wasted") {
+    logFood(req.household, "wasted", [item], req.me._id);
+    log(req.household, `${firstName(req.me)} had to throw out ${item.name}`);
+  }
+
   item.deleteOne();
   await req.household.save();
   await send(req, res);

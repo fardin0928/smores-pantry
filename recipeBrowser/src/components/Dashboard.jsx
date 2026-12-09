@@ -22,6 +22,7 @@ const Dashboard = () => {
   const showToast = useToast()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
+  const [forEveryone, setForEveryone] = useState(false)
 
   // Re-rank whenever the fridge changes (items added, taken, cooked or bought)
   useEffect(() => {
@@ -52,8 +53,11 @@ const Dashboard = () => {
   }
 
   const firstName = user.name.split(' ')[0]
-  const ready = data?.recipes.filter((r) => r.missing.length === 0) ?? []
-  const almost = data?.recipes.filter((r) => r.missing.length > 0 && r.missing.length <= 2) ?? []
+  // Never suggest meals the user can't eat; optionally only ones the whole house can eat
+  const suitable = (data?.recipes ?? []).filter((r) => r.myProblems.length === 0 && (!forEveryone || r.house.everyone))
+  const hiddenForMe = (data?.recipes ?? []).filter((r) => r.myProblems.length > 0).length
+  const ready = suitable.filter((r) => r.missing.length === 0)
+  const almost = suitable.filter((r) => r.missing.length > 0 && r.missing.length <= 2)
   const stats = data?.stats ?? user.stats ?? { mealsCooked: 0, itemsUsed: 0, itemsSaved: 0 }
   const roommates = (household?.members.length ?? 1) - 1
 
@@ -106,8 +110,16 @@ const Dashboard = () => {
             {data.freeFromOthers.map((item) => (
               <li key={item._id} className="flex items-center gap-3 rounded-2xl bg-white p-4 shadow-sm">
                 <div className="flex-1">
-                  <p className="text-lg font-bold capitalize">{item.name}</p>
-                  <p className="text-sm">from {item.ownerName}</p>
+                  <p className="text-lg font-bold capitalize">
+                    {item.leftover && <span aria-hidden="true">🍲 </span>}
+                    {item.name}
+                  </p>
+                  <p className="text-sm">
+                    from {item.ownerName}
+                    {item.warnings.length > 0 && (
+                      <strong className="ml-1 text-berry">⚠ {item.warnings.join(', ')}</strong>
+                    )}
+                  </p>
                 </div>
                 <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${expiryTone(item.expiresOn)}`}>
                   {expiryLabel(item.expiresOn)}
@@ -151,6 +163,25 @@ const Dashboard = () => {
 
       {pantry?.length > 0 && data && (
         <>
+          {(data.hasDiets || roommates > 0) && (
+            <div className="mt-10 flex flex-wrap items-center gap-4 rounded-3xl bg-white p-5 shadow-sm">
+              <label className="flex cursor-pointer items-center gap-3 font-bold">
+                <input
+                  type="checkbox"
+                  checked={forEveryone}
+                  onChange={(e) => setForEveryone(e.target.checked)}
+                  className="h-5 w-5 accent-leaf"
+                />
+                Cook for everyone: only meals the whole house can eat
+              </label>
+              <span className="text-sm">
+                {hiddenForMe > 0 && `${hiddenForMe} ${hiddenForMe === 1 ? 'recipe' : 'recipes'} hidden because of your diet. `}
+                <Link to="/household?tab=diets" className="font-bold underline">
+                  Diets & allergies
+                </Link>
+              </span>
+            </div>
+          )}
           <Recipes
             title="Ready to cook"
             subtitle="Everything you need is yours or free to use."

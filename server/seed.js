@@ -422,6 +422,7 @@ const ROOMMATES = [
     email: DEMO_EMAIL,
     name: "Alex Rivera",
     stats: { mealsCooked: 4, itemsUsed: 11, itemsSaved: 5 },
+    diet: { tags: [], allergies: [] },
     // [name, days until it expires (null = no date), free for anyone?]
     food: [
       ["milk", 1, false],
@@ -435,12 +436,14 @@ const ROOMMATES = [
       ["soy sauce", null, true],
       ["olive oil", null, true],
       ["garlic", null, true],
+      ["peanut butter", null, false],
     ],
   },
   {
     email: "maya@smores.test",
     name: "Maya Chen",
     stats: { mealsCooked: 7, itemsUsed: 19, itemsSaved: 9 },
+    diet: { tags: ["vegetarian"], allergies: [] },
     food: [
       ["spinach", 1, true],
       ["bananas", 2, true],
@@ -454,19 +457,41 @@ const ROOMMATES = [
     email: "jordan@smores.test",
     name: "Jordan Lee",
     stats: { mealsCooked: 2, itemsUsed: 5, itemsSaved: 1 },
+    diet: { tags: [], allergies: ["nuts"] },
     food: [
       ["chicken breast", 1, false],
       ["carrots", 6, true],
       ["onion", null, true],
       ["potatoes", null, true],
       ["oats", null, false],
-      ["peanut butter", null, false],
       ["noodles", null, false],
     ],
   },
 ];
 
 const hoursAgo = (hours) => new Date(Date.now() - hours * 3_600_000);
+
+// 8 weeks of food leaving the fridge: the house wastes less as it gets used to the app
+const FOOD = ["milk", "spinach", "bread", "bananas", "yogurt", "eggs", "tomatoes", "cheese", "carrots", "rice", "chicken breast", "pasta"];
+function foodHistory(people) {
+  const usedPerWeek = [6, 7, 8, 9, 11, 12, 13, 14];
+  const wastedPerWeek = [7, 6, 5, 4, 3, 3, 2, 1];
+  const events = [];
+  for (let week = 0; week < 8; week += 1) {
+    const weeksAgo = 7 - week;
+    for (const [kind, count] of [["used", usedPerWeek[week]], ["wasted", wastedPerWeek[week]]]) {
+      for (let i = 0; i < count; i += 1) {
+        events.push({
+          kind,
+          name: FOOD[(week * 5 + i * 3 + (kind === "wasted" ? 1 : 0)) % FOOD.length],
+          by: people[(i + week) % people.length]._id,
+          at: hoursAgo(weeksAgo * 168 + 6 + ((i * 29) % 150)),
+        });
+      }
+    }
+  }
+  return events.sort((a, b) => a.at - b.at);
+}
 
 try {
   await mongoose.connect(process.env.MONGO_URI);
@@ -478,6 +503,7 @@ try {
     if (!user) user = new User({ email: mate.email, passwordHash });
     user.name = mate.name;
     user.stats = mate.stats;
+    user.diet = mate.diet;
     people.push(user);
   }
   const [alex, maya, jordan] = people;
@@ -500,15 +526,34 @@ try {
       { name: "coconut milk", recipeTitle: "Chickpea Coconut Curry", addedBy: alex._id, claimedBy: jordan._id },
       { name: "chickpeas", recipeTitle: "Chickpea Coconut Curry", addedBy: alex._id },
       { name: "berries", addedBy: maya._id, claimedBy: maya._id },
-      { name: "dish soap", addedBy: jordan._id },
+      { name: "lemons", addedBy: jordan._id },
     ],
+    ledger: [
+      { kind: "purchase", paidBy: alex._id, amountCents: 2350, note: "eggs, milk, rice, pasta", splitAmong: people.map((p) => p._id), at: hoursAgo(120) },
+      { kind: "purchase", paidBy: maya._id, amountCents: 1200, note: "spinach, bananas, bell pepper", splitAmong: people.map((p) => p._id), at: hoursAgo(30) },
+      { kind: "settlement", paidBy: jordan._id, to: alex._id, amountCents: 500, splitAmong: [], at: hoursAgo(8) },
+      { kind: "purchase", paidBy: jordan._id, amountCents: 450, note: "dish soap", splitAmong: people.map((p) => p._id), at: hoursAgo(4) },
+    ],
+    foodLog: foodHistory(people),
     activity: [
+      { text: "Alex paid $23.50 for eggs, milk, rice, pasta, split with the house", at: hoursAgo(120) },
+      { text: "Maya brought home spinach, bananas, bell pepper ($12.00, split with the house)", at: hoursAgo(30) },
       { text: "Maya added spinach, bananas, bell pepper — free for anyone", at: hoursAgo(26) },
       { text: "Jordan cooked Potato & Egg Hash using Alex's eggs", at: hoursAgo(20) },
       { text: "Alex marked tomatoes as free for anyone", at: hoursAgo(9) },
       { text: "Jordan is picking up coconut milk", at: hoursAgo(3) },
-      { text: "Maya cooked Banana Oat Pancakes", at: hoursAgo(1) },
+      { text: "Jordan paid Alex back $5.00", at: hoursAgo(8) },
+      { text: "Jordan paid $4.50 for dish soap, split with the house", at: hoursAgo(4) },
+      { text: "Maya cooked Chickpea Coconut Curry", at: hoursAgo(2) },
+      { text: "Maya left some Chickpea Coconut Curry in the fridge — free for anyone", at: hoursAgo(2) },
     ],
+  });
+  household.pantry.push({
+    name: "leftover chickpea coconut curry",
+    expiresOn: daysFromNow(2),
+    owner: maya._id,
+    shared: true,
+    leftover: true,
   });
   await Household.collection.deleteMany({ inviteCode: "APT4BX" });
   await household.save();
